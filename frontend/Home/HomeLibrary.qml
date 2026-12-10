@@ -6,7 +6,13 @@ Window {
     height: 720
     visible: true
     title: "Caldera"
-    color: "#f7f7f7"
+    color: "black"
+
+    BackgroundImage {
+        anchors.fill: parent
+        z: -2
+        focusedIndex: libraryPageContainer.focusedIndex
+    }
 
     DevGrid {
         id: devGrid
@@ -16,22 +22,10 @@ Window {
         z: 0
     }
 
-    LibraryRow {
-        id: library
+    LibraryPageContainer {
+        id: libraryPageContainer
+        anchors.fill: parent
         z: 1
-        x: devGrid.x + devGrid.cellOrigin(0, 14).x
-        y: devGrid.y + devGrid.cellOrigin(0, 14).y
-        cell: devGrid.cell
-        gap: devGrid.gap
-    }
-
-    Connections {
-        target: controller
-        function onLeft() {
-            library.moveFocus(-1)
-        }
-        function onRight() {
-            library.moveFocus(1)
-        }
+        board: devGrid
     }
 }

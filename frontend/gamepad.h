@@ -16,16 +16,20 @@ public:
 signals:
     void left();
     void right();
+    void triangle();
 
 private:
     void ensureOpen();
     void closeDevice();
     void readEvents();
     void handleHat(int direction, bool initial);
+    void handleTriangle(bool down, bool initial);
 
     int m_fd = -1;
     int m_hatAxis = -1;
     int m_hatX = 0;
+    int m_triangleButton = -1;
+    bool m_triangleDown = false;
     QSocketNotifier *m_notifier = nullptr;
     QTimer *m_reconnect = nullptr;
 };

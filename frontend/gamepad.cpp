@@ -76,9 +76,23 @@ void Gamepad::ensureOpen() {
             continue;
         }
 
+        int triangleButton = -1;
+        uint8_t buttonCount = 0;
+        uint16_t buttonMap[KEY_MAX - BTN_MISC + 1] = {};
+        if (ioctl(fd, JSIOCGBUTTONS, &buttonCount) == 0 && ioctl(fd, JSIOCGBTNMAP, buttonMap) == 0) {
+            for (uint8_t button = 0; button < buttonCount; ++button) {
+                if (buttonMap[button] == BTN_NORTH) {
+                    triangleButton = button;
+                    break;
+                }
+            }
+        }
+
         m_fd = fd;
         m_hatAxis = hatAxis;
         m_hatX = 0;
+        m_triangleButton = triangleButton;
+        m_triangleDown = false;
         m_notifier = new QSocketNotifier(m_fd, QSocketNotifier::Read, this);
         connect(m_notifier, &QSocketNotifier::activated, this, [this] { readEvents(); });
         return;
@@ -94,6 +108,8 @@ void Gamepad::closeDevice() {
     }
     m_hatAxis = -1;
     m_hatX = 0;
+    m_triangleButton = -1;
+    m_triangleDown = false;
 }
 
 void Gamepad::readEvents() {
@@ -105,6 +121,8 @@ void Gamepad::readEvents() {
             const uint8_t type = event.type & ~JS_EVENT_INIT;
             if (type == JS_EVENT_AXIS && event.number == m_hatAxis) {
                 handleHat(hatDirection(event.value), initial);
+            } else if (type == JS_EVENT_BUTTON && event.number == m_triangleButton) {
+                handleTriangle(event.value != 0, initial);
             }
             continue;
         }
@@ -125,4 +143,11 @@ void Gamepad::handleHat(int direction, bool initial) {
         }
     }
     m_hatX = direction;
+}
+
+void Gamepad::handleTriangle(bool down, bool initial) {
+    if (!initial && down && !m_triangleDown) {
+        emit triangle();
+    }
+    m_triangleDown = down;
 }
