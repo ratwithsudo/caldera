@@ -17,7 +17,6 @@ Rectangle {
 
     width: 10 * cell + 9 * gap
     height: 2 * cell + gap
-    visible: ready || unpacking || missing
     color: armed ? Config.colorActive : Config.colorSurface
     clip: true
 

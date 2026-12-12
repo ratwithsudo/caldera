@@ -17,9 +17,13 @@ set(CALDERA_QML
     frontend/qml/Main.qml
     frontend/qml/Config.qml
     frontend/qml/dev/DevGrid.qml
-    frontend/qml/pages/library/HomeLibrary.qml
     frontend/qml/pages/library/HomeScreen.qml
-    frontend/qml/pages/library/LibraryPageContainer.qml
+    frontend/qml/pages/library/LibraryStage.qml
+    frontend/qml/pages/library/LibraryCard.qml
+    frontend/qml/pages/library/BrowseView.qml
+    frontend/qml/pages/library/GameSlot.qml
+    frontend/qml/pages/library/PosterCard.qml
+    frontend/qml/pages/library/LogoCard.qml
     frontend/qml/components/BackgroundImage.qml
     frontend/qml/components/LibraryRow.qml
     frontend/qml/components/VerticalGameList.qml

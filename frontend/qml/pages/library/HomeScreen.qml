@@ -1,16 +1,49 @@
 import QtQuick
 import QtQuick.Dialogs
-import QtQuick.Effects
 
 Window {
     id: root
+
     width: 1100
     height: 720
     visible: true
     title: "Caldera"
     color: "black"
+
     property int logoTick: 0
     property int progressTick: 0
+    property var stack: ["browse"]
+    readonly property string page: stack[stack.length - 1]
+
+    function has(name) {
+        return stack.indexOf(name) !== -1
+    }
+
+    function push(name) {
+        var next = stack.slice()
+        next.push(name)
+        stack = next
+        settle.restart()
+    }
+
+    function pop() {
+        if (stack.length < 2)
+            return
+        stack = stack.slice(0, stack.length - 1)
+        settle.restart()
+    }
+
+    function home() {
+        stack = ["browse"]
+        settle.restart()
+    }
+
+    function localPath(fileUrl) {
+        var text = fileUrl.toString()
+        if (text.indexOf("file://") === 0)
+            return decodeURIComponent(text.slice(7))
+        return text
+    }
 
     onActiveChanged: controller.active = active
     Component.onCompleted: controller.active = active
@@ -18,18 +51,43 @@ Window {
     Connections {
         target: steam
         function onLogoChanged(index) {
-            if (index === gameList.focusedIndex)
+            if (index === browse.focusedIndex)
                 root.logoTick++
         }
+    }
+
+    BrowseView {
+        id: browse
+        board: devGrid
     }
 
     BackgroundImage {
         anchors.fill: parent
         z: -2
-        focusedIndex: gameList.focusedIndex
-        focusX: setup.visible ? setup.focusCenterX : settings.visible ? settings.focusCenterX : search.visible ? search.focusCenterX : gameList.x + gameList.cardWidth / 2
-        focusY: setup.visible ? setup.focusCenterY : settings.visible ? settings.focusCenterY : search.visible ? search.focusCenterY : gameList.y + gameList.focusedOffset + gameList.focusHeight / 2
-        focusRadius: settings.visible ? Math.max(settings.focusWidth, settings.focusHeight) * 0.7 : Math.max(gameList.cardWidth, gameList.focusHeight) * 0.7
+        focusedIndex: browse.focusedIndex
+        focusX: {
+            if (root.page === "setup")
+                return setupCard.x + setup.focusCenterX
+            if (root.page === "settings")
+                return settingsCard.x + settings.focusCenterX
+            if (root.page === "search")
+                return searchCard.x + search.focusCenterX
+            var card = posters.itemAt(browse.focusedIndex)
+            return card ? card.x + browse.cardWidth / 2 : browse.listX + browse.cardWidth / 2
+        }
+        focusY: {
+            if (root.page === "setup")
+                return setupCard.y + setup.focusCenterY
+            if (root.page === "settings")
+                return settingsCard.y + settings.focusCenterY
+            if (root.page === "search")
+                return searchCard.y + search.focusCenterY
+            var card = posters.itemAt(browse.focusedIndex)
+            return card ? card.y + card.height / 2 : browse.listY + browse.focusedOffset + browse.focusHeight / 2
+        }
+        focusRadius: root.page === "settings"
+                     ? Math.max(settings.focusWidth, settings.focusHeight) * 0.7
+                     : Math.max(browse.cardWidth, browse.focusHeight) * 0.7
         cell: devGrid.cell
         gap: devGrid.gap
     }
@@ -42,150 +100,147 @@ Window {
         z: 0
     }
 
-    VerticalGameList {
-        id: gameList
+    LibraryStage {
+        id: stage
+        anchors.fill: parent
         z: 1
-        visible: !settings.visible && !search.visible && !setup.visible
-        x: devGrid.x + devGrid.cellOrigin(0, 1).x
-        y: {
-            var bottom = logoDock.y + logoDock.height
-            if (statusBlock.visible)
-                bottom -= statusBlock.height + devGrid.cell + devGrid.gap
-            return bottom - focusedOffset - focusHeight
-        }
-        count: steam.count
-        cell: devGrid.cell
-        gap: devGrid.gap
-    }
 
-    Item {
-        id: logoDock
-        z: 1
-        visible: !settings.visible && !search.visible && !setup.visible
-        anchors.left: gameList.right
-        anchors.leftMargin: devGrid.cell + 2 * devGrid.gap
-        anchors.top: parent.top
-        anchors.bottom: promptBar.top
-        anchors.bottomMargin: devGrid.cell + devGrid.gap
-        width: 10 * devGrid.cell + 9 * devGrid.gap
-
-        Column {
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            spacing: devGrid.cell + devGrid.gap
-
-            Item {
-                id: logoFrame
-                width: parent.width
-                height: 5 * devGrid.cell + 4 * devGrid.gap
-                clip: true
-
-                readonly property int innerWidth: width - Config.padding * 2
-                readonly property int innerHeight: height - Config.padding * 2
-                readonly property bool hasLogo: gameList.focusedIndex < steam.count && gameLogo.source !== ""
-
-                Image {
-                    id: gameLogo
-                    anchors.left: parent.left
-                    anchors.bottom: parent.bottom
-                    anchors.leftMargin: Config.padding
-                    anchors.bottomMargin: Config.padding
-                    width: {
-                        if (!logoFrame.hasLogo || sourceSize.width <= 0 || sourceSize.height <= 0)
-                            return 0
-                        var scale = Math.min(logoFrame.innerWidth / sourceSize.width, logoFrame.innerHeight / sourceSize.height)
-                        return Math.max(1, Math.round(sourceSize.width * scale))
-                    }
-                    height: {
-                        if (!logoFrame.hasLogo || sourceSize.width <= 0 || sourceSize.height <= 0)
-                            return 0
-                        var scale = Math.min(logoFrame.innerWidth / sourceSize.width, logoFrame.innerHeight / sourceSize.height)
-                        return Math.max(1, Math.round(sourceSize.height * scale))
-                    }
-                    visible: false
-                    layer.enabled: true
-                    source: {
-                        root.logoTick
-                        return gameList.focusedIndex < steam.count ? steam.logo(gameList.focusedIndex) : ""
-                    }
-                    fillMode: Image.PreserveAspectFit
-                    horizontalAlignment: Image.AlignLeft
-                    verticalAlignment: Image.AlignBottom
-                    asynchronous: true
-                }
-
-                MultiEffect {
-                    x: gameLogo.x
-                    y: gameLogo.y
-                    width: gameLogo.width
-                    height: gameLogo.height
-                    visible: gameLogo.width > 0 && gameLogo.height > 0
-                    source: gameLogo
-                    autoPaddingEnabled: true
-                    shadowEnabled: true
-                    shadowBlur: Config.blur
-                    shadowOpacity: 0.85
-                    shadowVerticalOffset: 14
-                    shadowColor: "black"
-                }
+        Repeater {
+            id: posters
+            model: steam.count + 1
+            delegate: GameSlot {
+                browse: browse
+                showing: root.page === "browse"
             }
+        }
 
+        LibraryCard {
+            id: logoCard
+            edge: "left"
+            revealed: root.page === "browse"
+            homeX: browse.logoX
+            homeY: browse.logoY
+            width: browse.logoWidth
+            height: browse.logoHeight
+            LogoCard {
+                anchors.fill: parent
+                gameIndex: browse.focusedIndex
+                logoTick: root.logoTick
+            }
+        }
+
+        LibraryCard {
+            id: statusCard
+            edge: "left"
+            revealed: root.page === "browse" && browse.onGame
+            homeX: browse.logoX
+            homeY: browse.statusY
+            width: browse.logoWidth
+            height: browse.statusHeight
             StatusBlock {
-                id: statusBlock
-                width: parent.width
+                anchors.fill: parent
                 cell: devGrid.cell
                 gap: devGrid.gap
-                ready: keyPrompts.onGame && !keyPrompts.needsUnpack
-                missing: keyPrompts.needsUnpack && !unpacking
-                playing: keyPrompts.playing
+                ready: browse.onGame && !browse.needsUnpack
+                missing: browse.needsUnpack && !unpacking
+                playing: {
+                    root.progressTick
+                    return browse.onGame && steam.running(browse.focusedIndex)
+                }
                 unpacking: {
                     root.progressTick
-                    return steam.unpackActive(gameList.focusedIndex)
+                    return browse.onGame && steam.unpackActive(browse.focusedIndex)
                 }
                 progress: {
                     root.progressTick
-                    const value = steam.unpackProgress(gameList.focusedIndex)
+                    const value = steam.unpackProgress(browse.focusedIndex)
                     return value < 0 ? 0 : Math.min(1, value)
                 }
+            }
+        }
+
+        LibraryCard {
+            id: searchCard
+            edge: "right"
+            revealed: root.has("search")
+            homeX: 0
+            homeY: 0
+            width: stage.width
+            height: stage.height
+            zOrder: 3
+            SearchGame {
+                id: search
+                anchors.fill: parent
+                cell: devGrid.cell
+                gap: devGrid.gap
+                board: devGrid
+            }
+        }
+
+        LibraryCard {
+            id: setupCard
+            edge: "right"
+            revealed: root.page === "setup"
+            homeX: 0
+            homeY: 0
+            width: stage.width
+            height: stage.height
+            zOrder: 4
+            SetupGame {
+                id: setup
+                anchors.fill: parent
+                cell: devGrid.cell
+                gap: devGrid.gap
+                board: devGrid
+            }
+        }
+
+        LibraryCard {
+            id: settingsCard
+            edge: "right"
+            revealed: root.page === "settings"
+            homeX: 0
+            homeY: 0
+            width: stage.width
+            height: stage.height
+            zOrder: 3
+            GameSettings {
+                id: settings
+                anchors.fill: parent
+                gameIndex: browse.focusedIndex
+                cell: devGrid.cell
+                gap: devGrid.gap
+                board: devGrid
             }
         }
     }
 
     Item {
         id: promptBar
-        z: 1
-        visible: !settings.visible && !search.visible && !setup.visible
+        z: 2
+        opacity: root.page === "browse" ? 1 : 0
         anchors.left: parent.left
         anchors.right: parent.right
         height: devGrid.cell
-        y: devGrid.y + devGrid.cellOrigin(0, devGrid.slotsDown - 1).y
+        y: browse.promptY
+
+        Behavior on opacity {
+            NumberAnimation { duration: Config.animationDuration }
+        }
 
         Row {
-            id: keyPrompts
             anchors.right: parent.right
             anchors.rightMargin: Math.max(0, (promptBar.width - devGrid.boardWidth) / 2)
             anchors.verticalCenter: parent.verticalCenter
             spacing: devGrid.gap
 
-            readonly property bool onGame: gameList.focusedIndex < steam.count
-            readonly property bool needsUnpack: {
-                steam.count
-                root.progressTick
-                return onGame && steam.appid(gameList.focusedIndex) <= 0 && !steam.hasExecutable(gameList.focusedIndex)
-            }
-            readonly property bool playing: {
-                root.progressTick
-                return onGame && steam.running(gameList.focusedIndex)
-            }
-
             DualSenseKeymap {
-                visible: keyPrompts.onGame && !keyPrompts.needsUnpack
+                visible: browse.onGame && !browse.needsUnpack
                 input: "square"
                 label: "EDIT"
             }
             DualSenseKeymap {
-                visible: !keyPrompts.onGame
+                visible: !browse.onGame
                 input: "cross"
                 label: "SIMPLE ADD GAME"
             }
@@ -193,42 +248,10 @@ Window {
     }
 
     Timer {
-        id: unpackTick
         interval: 1000
         repeat: true
         running: true
         onTriggered: root.progressTick++
-    }
-
-    SearchGame {
-        id: search
-        anchors.fill: parent
-        z: 2
-        visible: false
-        cell: devGrid.cell
-        gap: devGrid.gap
-        board: devGrid
-    }
-
-    SetupGame {
-        id: setup
-        anchors.fill: parent
-        z: 3
-        visible: false
-        cell: devGrid.cell
-        gap: devGrid.gap
-        board: devGrid
-    }
-
-    GameSettings {
-        id: settings
-        anchors.fill: parent
-        z: 2
-        visible: false
-        gameIndex: gameList.focusedIndex
-        cell: devGrid.cell
-        gap: devGrid.gap
-        board: devGrid
     }
 
     Timer {
@@ -238,118 +261,138 @@ Window {
         onTriggered: steam.finishInstalls()
     }
 
+    Timer {
+        id: settle
+        interval: Config.animationDuration
+        onTriggered: {
+            if (!root.has("search"))
+                search.close()
+            if (root.page !== "setup")
+                setup.close()
+            if (root.page !== "settings")
+                settings.close()
+        }
+    }
+
     FileDialog {
         id: exeDialog
         title: "Choose an executable"
         fileMode: FileDialog.OpenFile
-        onAccepted: steam.setExecutable(gameList.focusedIndex, setup.localPath(selectedFile))
+        onAccepted: steam.setExecutable(browse.focusedIndex, root.localPath(selectedFile))
+    }
+
+    Connections {
+        target: browse
+        function onPlay(index) { steam.play(index) }
+        function onAdd() {
+            search.open()
+            root.push("search")
+        }
+        function onEdit() {
+            settings.open()
+            root.push("settings")
+        }
+        function onUnpack(name) {
+            setup.openUnpack(name)
+            root.push("setup")
+        }
+        function onPickExe() { exeDialog.open() }
+        function onStop(index) { steam.stop(index) }
     }
 
     Connections {
         target: controller
         function onSquare() {
-            if (setup.visible) {
+            if (root.page === "setup") {
                 setup.pickFile()
                 return
             }
-            if (search.visible || settings.visible)
-                return
-            if (keyPrompts.needsUnpack) {
-                exeDialog.open()
-                return
-            }
-            if (gameList.focusedIndex < steam.count)
-                settings.open()
+            if (root.page === "browse")
+                browse.square()
         }
         function onCircle() {
-            if (setup.visible) {
-                if (setup.editing)
+            if (root.page === "setup") {
+                if (setup.editing) {
                     setup.stopEdit()
-                else {
-                    var unpacking = setup.mode === "unpack"
-                    setup.close()
-                    if (!unpacking)
-                        search.release()
+                    return
                 }
+                var unpacking = setup.mode === "unpack"
+                root.pop()
+                if (!unpacking && root.has("search"))
+                    search.release()
                 return
             }
-            if (search.visible)
-                search.close()
-            else if (settings.visible)
-                settings.close()
+            if (root.page === "search" || root.page === "settings")
+                root.pop()
         }
         function onCircleHeld() {
-            if (setup.visible || search.visible || settings.visible)
-                return
-            if (gameList.focusedIndex < steam.count)
-                steam.stop(gameList.focusedIndex)
+            if (root.page === "browse")
+                browse.circleHeld()
         }
         function onTriangle() {
-            if (setup.visible) {
+            if (root.page === "setup") {
                 setup.beginEdit()
                 return
             }
-            if (search.visible || settings.visible)
-                return
-            if (keyPrompts.needsUnpack)
-                setup.openUnpack(steam.name(gameList.focusedIndex))
+            if (root.page === "browse")
+                browse.triangle()
         }
         function onCross() {
-            if (setup.visible) {
+            if (root.page === "setup") {
                 if (!setup.activate())
                     return
                 if (setup.mode === "unpack") {
-                    steam.unpackSetup(gameList.focusedIndex, setup.setupPath, setup.protonName(), setup.unpackPath)
-                    setup.close()
+                    steam.unpackSetup(browse.focusedIndex, setup.setupPath, setup.protonName(), setup.unpackPath)
+                    root.pop()
                     return
                 }
                 var added = steam.addManual(setup.gameName, setup.executablePath, setup.protonName(), setup.arguments, setup.igdbId)
                 if (added < 0)
                     return
-                setup.close()
-                search.close()
-                gameList.focusedIndex = added
+                browse.focusedIndex = added
+                root.home()
                 return
             }
-            if (settings.visible)
+            if (root.page === "settings") {
                 settings.selectImage()
-            else if (search.visible) {
-                if (igdb.count > 0) {
-                    setup.open(igdb.title(igdb.focusedIndex), igdb.gameId(igdb.focusedIndex))
-                    search.hold()
-                }
-            } else if (gameList.focusedIndex < steam.count) {
-                if (!keyPrompts.needsUnpack)
-                    steam.play(gameList.focusedIndex)
-            } else
-                search.open()
+                return
+            }
+            if (root.page === "search") {
+                if (igdb.count < 1)
+                    return
+                search.hold()
+                setup.open(igdb.title(igdb.focusedIndex), igdb.gameId(igdb.focusedIndex))
+                root.push("setup")
+                return
+            }
+            browse.cross()
         }
         function onDown() {
-            if (setup.visible)
+            if (root.page === "setup")
                 setup.moveFocus(1)
-            else if (search.visible)
+            else if (root.page === "search")
                 search.moveFocus(1)
-            else if (settings.visible)
+            else if (root.page === "settings")
                 settings.moveItem(1)
             else
-                gameList.moveFocus(1)
+                browse.move(1)
         }
         function onUp() {
-            if (setup.visible)
+            if (root.page === "setup")
                 setup.moveFocus(-1)
-            else if (search.visible)
+            else if (root.page === "search")
                 search.moveFocus(-1)
-            else if (settings.visible)
+            else if (root.page === "settings")
                 settings.moveItem(-1)
             else
-                gameList.moveFocus(-1)
+                browse.move(-1)
         }
         function onLeft() {
-            if (settings.visible)
+            if (root.page === "settings")
                 settings.moveImage(-1)
         }
         function onRight() {
-            if (settings.visible)
+            if (root.page === "settings")
                 settings.moveImage(1)
         }
     }
