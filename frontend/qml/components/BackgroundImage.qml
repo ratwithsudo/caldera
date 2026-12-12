@@ -9,7 +9,6 @@ Item {
     property real focusRadius: 140
     property int cell: Config.gridSize
     property int gap: 1
-    readonly property real darkenRadius: 15 * cell + 14 * gap
 
     Image {
         id: baseBanner
@@ -106,31 +105,6 @@ Item {
         maskInverted: true
     }
 
-    Canvas {
-        id: darkenMask
-        anchors.fill: parent
-
-        function repaint() {
-            requestPaint()
-        }
-
-        onPaint: {
-            var ctx = getContext("2d")
-            ctx.clearRect(0, 0, width, height)
-            var cx = root.focusX
-            var cy = root.focusY
-            var radius = Math.max(8, root.darkenRadius)
-            var gradient = ctx.createRadialGradient(cx, cy, radius * 0.35, cx, cy, radius)
-            gradient.addColorStop(0.0, "rgba(0,0,0,0.4)")
-            gradient.addColorStop(1.0, "rgba(0,0,0,0)")
-            ctx.fillStyle = gradient
-            ctx.fillRect(0, 0, width, height)
-        }
-
-        onWidthChanged: repaint()
-        onHeightChanged: repaint()
-    }
-
     Timer {
         id: bannerDelay
         interval: Config.animationDelay
@@ -183,17 +157,7 @@ Item {
 
     Component.onCompleted: baseBanner.source = steam.banner(focusedIndex)
 
-    onFocusXChanged: {
-        blurMask.repaint()
-        darkenMask.repaint()
-    }
-    onFocusYChanged: {
-        blurMask.repaint()
-        darkenMask.repaint()
-    }
-    onFocusRadiusChanged: {
-        blurMask.repaint()
-        darkenMask.repaint()
-    }
-    onDarkenRadiusChanged: darkenMask.repaint()
+    onFocusXChanged: blurMask.repaint()
+    onFocusYChanged: blurMask.repaint()
+    onFocusRadiusChanged: blurMask.repaint()
 }

@@ -5,6 +5,7 @@ Item {
 
     property bool revealed: false
     property bool travel: false
+    property bool glide: false
     property string edge: "left"
     property real homeX: 0
     property real homeY: 0
@@ -54,7 +55,11 @@ Item {
     }
 
     onRevealedChanged: layout(false)
-    onHomeXChanged: layout(true)
+    onHomeXChanged: {
+        var instant = !glide
+        glide = false
+        layout(instant)
+    }
     onHomeYChanged: layout(true)
     onWidthChanged: if (!revealed) layout(true)
     onHeightChanged: if (!revealed && (edge === "up" || edge === "down")) layout(true)

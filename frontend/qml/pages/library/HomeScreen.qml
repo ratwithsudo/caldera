@@ -12,8 +12,9 @@ Window {
 
     property int logoTick: 0
     property int progressTick: 0
-    property var stack: ["browse"]
+    property var stack: ["libraryList"]
     readonly property string page: stack[stack.length - 1]
+    readonly property bool inLibrary: page === "libraryList" || page === "gameFront"
 
     function has(name) {
         return stack.indexOf(name) !== -1
@@ -34,8 +35,36 @@ Window {
     }
 
     function home() {
-        stack = ["browse"]
+        stack = ["libraryList"]
         settle.restart()
+    }
+
+    function showLibrary(name) {
+        var next = stack.slice()
+        var at = -1
+        for (var i = 0; i < next.length; ++i) {
+            if (next[i] === "libraryList" || next[i] === "gameFront")
+                at = i
+        }
+        if (at < 0)
+            next.unshift(name)
+        else
+            next[at] = name
+        stack = next
+    }
+
+    function showFront() {
+        logoCard.glide = true
+        statusCard.glide = true
+        radialCard.glide = true
+        showLibrary("gameFront")
+    }
+
+    function showList() {
+        logoCard.glide = true
+        statusCard.glide = true
+        radialCard.glide = true
+        showLibrary("libraryList")
     }
 
     function localPath(fileUrl) {
@@ -72,8 +101,9 @@ Window {
                 return settingsCard.x + settings.focusCenterX
             if (root.page === "search")
                 return searchCard.x + search.focusCenterX
-            var card = posters.itemAt(browse.focusedIndex)
-            return card ? card.x + browse.cardWidth / 2 : browse.listX + browse.cardWidth / 2
+            if (root.inLibrary)
+                return radialCard.x + radialCard.width / 2
+            return listCard.x + browse.cardWidth / 2
         }
         focusY: {
             if (root.page === "setup")
@@ -82,14 +112,34 @@ Window {
                 return settingsCard.y + settings.focusCenterY
             if (root.page === "search")
                 return searchCard.y + search.focusCenterY
-            var card = posters.itemAt(browse.focusedIndex)
-            return card ? card.y + card.height / 2 : browse.listY + browse.focusedOffset + browse.focusHeight / 2
+            if (root.inLibrary)
+                return radialCard.y + radialCard.height / 2
+            return listCard.y + browse.focusedOffset + browse.focusHeight / 2
         }
         focusRadius: root.page === "settings"
                      ? Math.max(settings.focusWidth, settings.focusHeight) * 0.7
                      : Math.max(browse.cardWidth, browse.focusHeight) * 0.7
         cell: devGrid.cell
         gap: devGrid.gap
+    }
+
+    Item {
+        anchors.fill: parent
+        z: -1
+        clip: true
+
+        LibraryCard {
+            id: radialCard
+            edge: "left"
+            revealed: root.inLibrary
+            width: browse.spotDiameter
+            height: browse.spotDiameter
+            homeX: browse.spotX - (root.page === "gameFront" ? 5 * browse.column : 0) - width / 2
+            homeY: browse.spotY - height / 2
+            RadialCard {
+                anchors.fill: parent
+            }
+        }
     }
 
     DevGrid {
@@ -105,20 +155,29 @@ Window {
         anchors.fill: parent
         z: 1
 
-        Repeater {
-            id: posters
-            model: steam.count + 1
-            delegate: GameSlot {
-                browse: browse
-                showing: root.page === "browse"
+        LibraryCard {
+            id: listCard
+            edge: "left"
+            revealed: root.page === "libraryList"
+            homeX: browse.listX
+            homeY: browse.listY
+            width: browse.cardWidth
+            height: gameList.contentHeight
+            GameListCard {
+                id: gameList
+                anchors.fill: parent
+                count: steam.count
+                focusedIndex: browse.focusedIndex
+                cell: devGrid.cell
+                gap: devGrid.gap
             }
         }
 
         LibraryCard {
             id: logoCard
             edge: "left"
-            revealed: root.page === "browse"
-            homeX: browse.logoX
+            revealed: root.inLibrary
+            homeX: browse.logoX - (root.page === "gameFront" ? 5 * browse.column : 0)
             homeY: browse.logoY
             width: browse.logoWidth
             height: browse.logoHeight
@@ -132,8 +191,8 @@ Window {
         LibraryCard {
             id: statusCard
             edge: "left"
-            revealed: root.page === "browse" && browse.onGame
-            homeX: browse.logoX
+            revealed: root.inLibrary && browse.onGame
+            homeX: logoCard.homeX
             homeY: browse.statusY
             width: browse.logoWidth
             height: browse.statusHeight
@@ -218,7 +277,7 @@ Window {
     Item {
         id: promptBar
         z: 2
-        opacity: root.page === "browse" ? 1 : 0
+        opacity: root.inLibrary ? 1 : 0
         anchors.left: parent.left
         anchors.right: parent.right
         height: devGrid.cell
@@ -307,7 +366,7 @@ Window {
                 setup.pickFile()
                 return
             }
-            if (root.page === "browse")
+            if (root.inLibrary)
                 browse.square()
         }
         function onCircle() {
@@ -326,7 +385,7 @@ Window {
                 root.pop()
         }
         function onCircleHeld() {
-            if (root.page === "browse")
+            if (root.inLibrary)
                 browse.circleHeld()
         }
         function onTriangle() {
@@ -334,7 +393,7 @@ Window {
                 setup.beginEdit()
                 return
             }
-            if (root.page === "browse")
+            if (root.inLibrary)
                 browse.triangle()
         }
         function onCross() {
@@ -365,7 +424,8 @@ Window {
                 root.push("setup")
                 return
             }
-            browse.cross()
+            if (root.inLibrary)
+                browse.cross()
         }
         function onDown() {
             if (root.page === "setup")
@@ -374,7 +434,7 @@ Window {
                 search.moveFocus(1)
             else if (root.page === "settings")
                 settings.moveItem(1)
-            else
+            else if (root.inLibrary)
                 browse.move(1)
         }
         function onUp() {
@@ -384,16 +444,20 @@ Window {
                 search.moveFocus(-1)
             else if (root.page === "settings")
                 settings.moveItem(-1)
-            else
+            else if (root.inLibrary)
                 browse.move(-1)
         }
         function onLeft() {
             if (root.page === "settings")
                 settings.moveImage(-1)
+            else if (root.page === "gameFront")
+                root.showList()
         }
         function onRight() {
             if (root.page === "settings")
                 settings.moveImage(1)
+            else if (root.page === "libraryList")
+                root.showFront()
         }
     }
 }

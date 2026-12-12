@@ -21,9 +21,9 @@ set(CALDERA_QML
     frontend/qml/pages/library/LibraryStage.qml
     frontend/qml/pages/library/LibraryCard.qml
     frontend/qml/pages/library/BrowseView.qml
-    frontend/qml/pages/library/GameSlot.qml
-    frontend/qml/pages/library/PosterCard.qml
+    frontend/qml/pages/library/GameListCard.qml
     frontend/qml/pages/library/LogoCard.qml
+    frontend/qml/pages/library/RadialCard.qml
     frontend/qml/components/BackgroundImage.qml
     frontend/qml/components/LibraryRow.qml
     frontend/qml/components/VerticalGameList.qml

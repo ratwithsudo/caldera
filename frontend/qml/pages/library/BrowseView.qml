@@ -23,7 +23,11 @@ QtObject {
     readonly property int listX: board.x + board.cellOrigin(0, 1).x
     readonly property int listY: focusBottom - focusedOffset - focusHeight
 
-    readonly property int logoX: listX + cardWidth + board.cell + 2 * board.gap
+    readonly property int column: board.cell + board.gap
+    readonly property real spotDiameter: 2 * (15 * board.cell + 14 * board.gap)
+    readonly property real spotX: listX + cardWidth / 2
+    readonly property real spotY: listY + focusedOffset + focusHeight / 2
+    readonly property int logoX: listX + 5 * column
     readonly property int logoWidth: 10 * board.cell + 9 * board.gap
     readonly property int logoHeight: 5 * board.cell + 4 * board.gap
     readonly property int logoY: focusBottom - logoHeight
