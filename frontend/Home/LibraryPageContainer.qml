@@ -14,45 +14,22 @@ Item {
         id: logoFrame
         x: library.x
         width: root.detailMaxWidth
-        height: 6 * board.cell + 5 * board.gap
+        height: gameLogo.y + gameLogo.height + Config.padding
         y: board.y + board.cellOrigin(0, Math.max(0, root.libraryRow - 2)).y + board.cell - height
-
-        Image {
-            id: studioLogo
-            x: Config.padding
-            y: Config.padding
-            width: parent.width - Config.padding * 2
-            height: source.toString() === "" ? 0 : Math.min(board.cell, parent.height - Config.padding * 2)
-            visible: false
-            layer.enabled: true
-            source: steam.studio(library.focusedIndex)
-            fillMode: Image.PreserveAspectFit
-            horizontalAlignment: Image.AlignHCenter
-            verticalAlignment: Image.AlignVCenter
-            asynchronous: true
-        }
-
-        MultiEffect {
-            visible: studioLogo.height > 0
-            x: studioLogo.x
-            y: studioLogo.y
-            width: studioLogo.width
-            height: studioLogo.height
-            source: studioLogo
-            autoPaddingEnabled: true
-            shadowEnabled: true
-            shadowBlur: Config.blur
-            shadowOpacity: 0.85
-            shadowVerticalOffset: 14
-            shadowColor: "black"
-        }
 
         Image {
             id: gameLogo
             x: Config.padding
-            y: studioLogo.height > 0 ? studioLogo.y + studioLogo.height + Config.padding : Config.padding
+            y: Config.padding
             width: parent.width - Config.padding * 2
-            height: Math.max(0, parent.height - y - Config.padding)
+            height: {
+                var minHeight = board.cell
+                var maxHeight = 6 * board.cell + 5 * board.gap
+                if (sourceSize.width <= 0 || sourceSize.height <= 0)
+                    return minHeight
+                var natural = width * sourceSize.height / sourceSize.width
+                return Math.round(Math.max(minHeight, Math.min(maxHeight, natural)))
+            }
             visible: false
             layer.enabled: true
             source: steam.logo(library.focusedIndex)

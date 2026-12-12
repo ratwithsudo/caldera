@@ -1,6 +1,8 @@
+#include "game_search.h"
 #include "gamepad.h"
 #include "grid_model.h"
 #include "library_model.h"
+#include "proton_versions.h"
 
 #include <QFontDatabase>
 #include <QGuiApplication>
@@ -20,9 +22,13 @@ int main(int argc, char *argv[]) {
     GridModel grid;
     Gamepad controller;
     LibraryModel steam;
+    GameSearch igdb;
+    ProtonVersions proton;
     engine.rootContext()->setContextProperty(QStringLiteral("grid"), &grid);
     engine.rootContext()->setContextProperty(QStringLiteral("controller"), &controller);
     engine.rootContext()->setContextProperty(QStringLiteral("steam"), &steam);
+    engine.rootContext()->setContextProperty(QStringLiteral("igdb"), &igdb);
+    engine.rootContext()->setContextProperty(QStringLiteral("proton"), &proton);
 
     QObject::connect(
         &engine,
@@ -30,7 +36,7 @@ int main(int argc, char *argv[]) {
         &app,
         [] { QCoreApplication::exit(1); },
         Qt::QueuedConnection);
-    engine.loadFromModule("Caldera", "HomeLibrary");
+    engine.loadFromModule("Caldera", "HomeScreen");
 
     if (engine.rootObjects().isEmpty()) {
         return 1;

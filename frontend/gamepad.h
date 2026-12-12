@@ -5,33 +5,43 @@
 
 class QSocketNotifier;
 class QTimer;
+struct caldera_dualsense;
 
 class Gamepad : public QObject {
     Q_OBJECT
+    Q_PROPERTY(bool active READ active WRITE setActive NOTIFY activeChanged)
 
 public:
     explicit Gamepad(QObject *parent = nullptr);
     ~Gamepad() override;
 
+    bool active() const;
+    void setActive(bool active);
+
 signals:
+    void activeChanged();
     void left();
     void right();
+    void up();
+    void down();
     void triangle();
+    void square();
+    void cross();
+    void circle();
+    void circleHeld();
 
 private:
     void ensureOpen();
     void closeDevice();
     void readEvents();
-    void handleHat(int direction, bool initial);
-    void handleTriangle(bool down, bool initial);
+    static void onKey(int key, void *user);
 
-    int m_fd = -1;
-    int m_hatAxis = -1;
-    int m_hatX = 0;
-    int m_triangleButton = -1;
-    bool m_triangleDown = false;
+    struct caldera_dualsense *m_pad = nullptr;
     QSocketNotifier *m_notifier = nullptr;
     QTimer *m_reconnect = nullptr;
+    QTimer *m_circleHold = nullptr;
+    bool m_active = false;
+    static void onCircle(int down, void *user);
 };
 
 #endif

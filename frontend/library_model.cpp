@@ -1,10 +1,133 @@
 #include "library_model.h"
 
+#include "sources/launch.h"
+#include "sources/manual_add.h"
 #include "sources/steam_read.h"
 
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QImage>
+#include <QImageReader>
+#include <QProcess>
+#include <QTextStream>
+
+#include <csignal>
+#include <cstdio>
 
 #include <sqlite3.h>
+
+static bool processNamed(const QString &name) {
+    const QDir proc(QStringLiteral("/proc"));
+    const QStringList pids = proc.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    const QByteArray needle = name.toUtf8().toLower();
+    for (const QString &pid : pids) {
+        bool numeric = false;
+        pid.toLongLong(&numeric);
+        if (!numeric) {
+            continue;
+        }
+        QFile cmdline(QStringLiteral("/proc/") + pid + QStringLiteral("/cmdline"));
+        if (cmdline.open(QIODevice::ReadOnly) && cmdline.readAll().toLower().contains(needle)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Every Proton window for a custom game shares the class steam_app_<appid>,
+ * including FitGirl's setup and its helper popups. Hide that class while the
+ * unpacker runs, then re-enable it so the real game is visible. */
+static void setInstallerWindowsHidden(bool hidden) {
+    const QString code = hidden
+        ? QStringLiteral("caldera_install_hide = hl.window_rule({ name = \"caldera-install-hide\", match = { class = \"^steam_app_-[0-9]+$\" }, opacity = 0.0, no_initial_focus = true, float = true })")
+        : QStringLiteral("if caldera_install_hide then caldera_install_hide:set_enabled(false); caldera_install_hide = nil end");
+    QProcess::startDetached(QStringLiteral("hyprctl"), {QStringLiteral("eval"), code});
+}
+
+static QStringList setupNeedles(const QString &setup) {
+    QStringList needles;
+    if (setup.isEmpty()) {
+        return needles;
+    }
+    needles.append(setup);
+    QString windows = setup;
+    windows.replace(QLatin1Char('/'), QLatin1Char('\\'));
+    windows.prepend(QStringLiteral("Z:"));
+    needles.append(windows);
+    return needles;
+}
+
+/* The proton wrapper exits as soon as Wine takes over, so the Windows setup
+ * process itself is the only reliable "still installing" signal. */
+static bool installProcessRunning(const QString &setup) {
+    const QStringList needles = setupNeedles(setup);
+    if (needles.isEmpty()) {
+        return false;
+    }
+    const QDir proc(QStringLiteral("/proc"));
+    const QStringList pids = proc.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    for (const QString &pid : pids) {
+        bool numeric = false;
+        pid.toLongLong(&numeric);
+        if (!numeric) {
+            continue;
+        }
+        QFile cmdline(QStringLiteral("/proc/") + pid + QStringLiteral("/cmdline"));
+        if (!cmdline.open(QIODevice::ReadOnly)) {
+            continue;
+        }
+        const QString line = QString::fromLocal8Bit(cmdline.readAll()).toLower();
+        for (const QString &needle : needles) {
+            if (line.contains(needle.toLower())) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+static void killProcessesForSetup(const QString &setup) {
+    const QStringList needles = setupNeedles(setup);
+    const QDir proc(QStringLiteral("/proc"));
+    const QStringList pids = proc.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    for (const QString &pid : pids) {
+        bool numeric = false;
+        const qint64 value = pid.toLongLong(&numeric);
+        if (!numeric) {
+            continue;
+        }
+        QFile cmdline(QStringLiteral("/proc/") + pid + QStringLiteral("/cmdline"));
+        if (!cmdline.open(QIODevice::ReadOnly)) {
+            continue;
+        }
+        const QString line = QString::fromLocal8Bit(cmdline.readAll()).toLower();
+        for (const QString &needle : needles) {
+            if (line.contains(needle.toLower())) {
+                ::kill(static_cast<int>(value), SIGTERM);
+                break;
+            }
+        }
+    }
+}
+
+static void killProcessesNamed(const QString &name) {
+    const QDir proc(QStringLiteral("/proc"));
+    const QStringList pids = proc.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    const QByteArray needle = name.toUtf8().toLower();
+    for (const QString &pid : pids) {
+        bool numeric = false;
+        const qint64 value = pid.toLongLong(&numeric);
+        if (!numeric) {
+            continue;
+        }
+        QFile cmdline(QStringLiteral("/proc/") + pid + QStringLiteral("/cmdline"));
+        if (cmdline.open(QIODevice::ReadOnly) && cmdline.readAll().toLower().contains(needle)) {
+            ::kill(static_cast<int>(value), SIGTERM);
+        }
+    }
+}
 
 static void trimLogo(const QString &path) {
     QImage image(path);
@@ -34,28 +157,81 @@ static void trimLogo(const QString &path) {
     image.copy(minX, minY, maxX - minX + 1, maxY - minY + 1).save(path);
 }
 
+static const QStringList kImageGlobs = {
+    QStringLiteral("*.jpg"),
+    QStringLiteral("*.jpeg"),
+    QStringLiteral("*.png"),
+    QStringLiteral("*.webp"),
+    QStringLiteral("*.bmp"),
+};
+
+static void appendDirectory(QVector<QString> &out, const QString &directory) {
+    const QDir dir(directory);
+    const QStringList files = dir.entryList(kImageGlobs, QDir::Files, QDir::Name);
+    for (const QString &file : files) {
+        const QString path = dir.absoluteFilePath(file);
+        if (!out.contains(path)) {
+            out.append(path);
+        }
+    }
+}
+
+static void appendCanonical(QVector<QString> &out, const QString &directory, qint64 appid) {
+    const QDir dir(directory);
+    const QStringList files = dir.entryList({QString::number(appid) + QStringLiteral(".*")}, QDir::Files, QDir::Name);
+    for (const QString &file : files) {
+        const QString path = dir.absoluteFilePath(file);
+        if (!out.contains(path)) {
+            out.append(path);
+        }
+    }
+}
+
 LibraryModel::LibraryModel(QObject *parent) : QObject(parent) {
+    /* Clear a hide rule left behind by an interrupted unpack. */
+    setInstallerWindowsHidden(false);
     if (caldera_steam_sync() != 0) {
         return;
     }
+    reload();
+}
+
+void LibraryModel::reload() {
+    const QString dbPath = QString::fromUtf8(caldera_library_db_path());
     sqlite3 *db = nullptr;
-    if (sqlite3_open(caldera_library_db_path(), &db) != SQLITE_OK) {
+    const QByteArray dbUtf8 = dbPath.toUtf8();
+    if (sqlite3_open(dbUtf8.constData(), &db) != SQLITE_OK) {
         sqlite3_close(db);
         return;
     }
     sqlite3_stmt *stmt = nullptr;
-    const char *sql = "SELECT name, poster, banner, logo, studio FROM games ORDER BY name COLLATE NOCASE";
+    const char *columns[] = {"executable", "proton", "arguments"};
+    for (const char *column : columns) {
+        char alter[96];
+        snprintf(alter, sizeof alter, "ALTER TABLE games ADD COLUMN %s TEXT", column);
+        char *error = nullptr;
+        sqlite3_exec(db, alter, nullptr, nullptr, &error);
+        sqlite3_free(error);
+    }
+    const char *sql = "SELECT appid, name, poster, banner, logo, studio, executable, proton, arguments FROM games ORDER BY name COLLATE NOCASE";
     if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) != SQLITE_OK) {
         sqlite3_close(db);
         return;
     }
+    m_games.clear();
+    QVector<qint64> missingExecutables;
+    const QString backgroundRoot = QFileInfo(dbPath).dir().absoluteFilePath(QStringLiteral("images/backgrounds"));
     while (sqlite3_step(stmt) == SQLITE_ROW) {
         Entry entry;
-        const unsigned char *name = sqlite3_column_text(stmt, 0);
-        const unsigned char *poster = sqlite3_column_text(stmt, 1);
-        const unsigned char *banner = sqlite3_column_text(stmt, 2);
-        const unsigned char *logo = sqlite3_column_text(stmt, 3);
-        const unsigned char *studio = sqlite3_column_text(stmt, 4);
+        entry.appid = sqlite3_column_int64(stmt, 0);
+        const unsigned char *name = sqlite3_column_text(stmt, 1);
+        const unsigned char *poster = sqlite3_column_text(stmt, 2);
+        const unsigned char *banner = sqlite3_column_text(stmt, 3);
+        const unsigned char *logo = sqlite3_column_text(stmt, 4);
+        const unsigned char *studio = sqlite3_column_text(stmt, 5);
+        const unsigned char *executable = sqlite3_column_text(stmt, 6);
+        const unsigned char *protonName = sqlite3_column_text(stmt, 7);
+        const unsigned char *arguments = sqlite3_column_text(stmt, 8);
         entry.name = QString::fromUtf8(reinterpret_cast<const char *>(name));
         if (poster != nullptr) {
             entry.poster = QString::fromUtf8(reinterpret_cast<const char *>(poster));
@@ -71,10 +247,379 @@ LibraryModel::LibraryModel(QObject *parent) : QObject(parent) {
             entry.studio = QString::fromUtf8(reinterpret_cast<const char *>(studio));
             trimLogo(entry.studio);
         }
+        if (executable != nullptr) {
+            entry.executable = QString::fromUtf8(reinterpret_cast<const char *>(executable));
+            if (!entry.executable.isEmpty() && !QFileInfo::exists(entry.executable)) {
+                entry.executable.clear();
+                missingExecutables.append(entry.appid);
+            }
+        }
+        if (protonName != nullptr) {
+            entry.proton = QString::fromUtf8(reinterpret_cast<const char *>(protonName));
+        }
+        if (arguments != nullptr) {
+            entry.arguments = QString::fromUtf8(reinterpret_cast<const char *>(arguments));
+        }
+        const QString imagesRoot = QFileInfo(dbPath).dir().absoluteFilePath(QStringLiteral("images"));
+        const QString app = QString::number(entry.appid);
+        appendDirectory(entry.backgrounds, backgroundRoot + QLatin1Char('/') + app);
+        if (!entry.banner.isEmpty() && QFileInfo::exists(entry.banner) && !entry.backgrounds.contains(entry.banner)) {
+            entry.backgrounds.append(entry.banner);
+        }
+        appendCanonical(entry.posters, imagesRoot + QStringLiteral("/posters"), entry.appid);
+        appendDirectory(entry.posters, imagesRoot + QStringLiteral("/posters/choices/") + app);
+        if (!entry.poster.isEmpty() && QFileInfo::exists(entry.poster) && !entry.posters.contains(entry.poster)) {
+            entry.posters.append(entry.poster);
+        }
+        appendCanonical(entry.logos, imagesRoot + QStringLiteral("/logo"), entry.appid);
+        appendDirectory(entry.logos, imagesRoot + QStringLiteral("/logo/choices/") + app);
+        if (!entry.logo.isEmpty() && QFileInfo::exists(entry.logo) && !entry.logos.contains(entry.logo)) {
+            entry.logos.append(entry.logo);
+        }
         m_games.append(entry);
     }
     sqlite3_finalize(stmt);
     sqlite3_close(db);
+    if (!missingExecutables.isEmpty()) {
+        sqlite3 *fix = nullptr;
+        if (sqlite3_open(dbUtf8.constData(), &fix) == SQLITE_OK) {
+            sqlite3_stmt *update = nullptr;
+            if (sqlite3_prepare_v2(fix, "UPDATE games SET executable=NULL WHERE appid=?", -1, &update, nullptr) == SQLITE_OK) {
+                for (qint64 appid : missingExecutables) {
+                    sqlite3_bind_int64(update, 1, appid);
+                    sqlite3_step(update);
+                    sqlite3_reset(update);
+                    sqlite3_clear_bindings(update);
+                }
+            }
+            sqlite3_finalize(update);
+        }
+        sqlite3_close(fix);
+    }
+    emit libraryChanged();
+}
+
+int LibraryModel::addManual(const QString &name, const QString &executable, const QString &proton, const QString &arguments, qint64 igdbId) {
+    long long appid = 0;
+    const QByteArray nameUtf8 = name.trimmed().toUtf8();
+    const QByteArray executableUtf8 = executable.trimmed().toUtf8();
+    const QByteArray protonUtf8 = proton.trimmed().toUtf8();
+    const QByteArray argumentsUtf8 = arguments.trimmed().toUtf8();
+    if (nameUtf8.isEmpty()) {
+        return -1;
+    }
+    if (caldera_manual_add(nameUtf8.constData(), executableUtf8.constData(), protonUtf8.constData(), argumentsUtf8.constData(), igdbId, &appid) != 0) {
+        return -1;
+    }
+    reload();
+    for (int index = 0; index < m_games.size(); ++index) {
+        if (m_games.at(index).appid == appid) {
+            return index;
+        }
+    }
+    return -1;
+}
+
+bool LibraryModel::setExecutable(int index, const QString &path) {
+    const Entry *game = entry(index);
+    const QByteArray utf8 = path.trimmed().toUtf8();
+    if (game == nullptr || game->appid >= 0 || utf8.isEmpty()) {
+        return false;
+    }
+    if (caldera_manual_set_executable(game->appid, utf8.constData()) != 0) {
+        return false;
+    }
+    reload();
+    return true;
+}
+
+bool LibraryModel::hasExecutable(int index) const {
+    const Entry *game = entry(index);
+    return game != nullptr && !game->executable.trimmed().isEmpty() && QFileInfo::exists(game->executable);
+}
+
+qint64 LibraryModel::appid(int index) const {
+    const Entry *game = entry(index);
+    return game == nullptr ? 0 : game->appid;
+}
+
+bool LibraryModel::unpackSetup(int index, const QString &setup, const QString &proton, const QString &directory) {
+    const Entry *game = entry(index);
+    if (game == nullptr || game->appid >= 0) {
+        return false;
+    }
+    const QByteArray setupUtf8 = setup.trimmed().toUtf8();
+    const QByteArray protonUtf8 = proton.trimmed().toUtf8();
+    const QByteArray directoryUtf8 = directory.trimmed().toUtf8();
+    if (setupUtf8.isEmpty() || directoryUtf8.isEmpty()) {
+        return false;
+    }
+    /* Never let a log from an earlier attempt masquerade as this run. */
+    QFile::remove(QString::fromUtf8(directoryUtf8) + QStringLiteral("/install.log"));
+    setInstallerWindowsHidden(true);
+    if (caldera_manual_install(setupUtf8.constData(), protonUtf8.constData(), directoryUtf8.constData(), game->appid) != 0) {
+        setInstallerWindowsHidden(false);
+        return false;
+    }
+    m_pending.insert(game->appid, Pending{
+        QString::fromUtf8(directoryUtf8),
+        QString::fromUtf8(setupUtf8),
+        game->name,
+        QDateTime::currentMSecsSinceEpoch(),
+        false,
+    });
+    return true;
+}
+
+bool LibraryModel::unpackActive(int index) const {
+    const Entry *game = entry(index);
+    return game != nullptr && m_pending.contains(game->appid);
+}
+
+double LibraryModel::unpackProgress(int index) const {
+    const Entry *game = entry(index);
+    if (game == nullptr) {
+        return -1.0;
+    }
+    const auto it = m_pending.constFind(game->appid);
+    if (it == m_pending.constEnd()) {
+        return -1.0;
+    }
+    /* FitGirl writes a checksum list of every file it will produce before it
+     * starts unpacking, so counting those files is real progress. */
+    const QString listPath = it->directory + QStringLiteral("/_Redist/fitgirl.md5");
+    QFile list(listPath);
+    if (!list.open(QIODevice::ReadOnly)) {
+        return 0.0;
+    }
+    int total = 0;
+    int done = 0;
+    while (!list.atEnd()) {
+        const QByteArray line = list.readLine().trimmed();
+        const int star = line.indexOf('*');
+        if (star < 0 || star + 1 >= line.size()) {
+            continue;
+        }
+        QString relative = QString::fromUtf8(line.mid(star + 1)).trimmed();
+        if (relative.isEmpty()) {
+            continue;
+        }
+        relative.replace(QLatin1Char('\\'), QLatin1Char('/'));
+        const QString path = QDir::cleanPath(it->directory + QStringLiteral("/_Redist/") + relative);
+        ++total;
+        if (QFileInfo(path).size() > 0) {
+            ++done;
+        }
+    }
+    if (total <= 0) {
+        return 0.0;
+    }
+    if (done >= total) {
+        return 1.0;
+    }
+    return static_cast<double>(done) / total;
+}
+
+void LibraryModel::finishInstalls() {
+    if (m_pending.isEmpty()) {
+        return;
+    }
+    const QList<qint64> keys = m_pending.keys();
+    for (qint64 appid : keys) {
+        const auto it = m_pending.constFind(appid);
+        if (it == m_pending.constEnd() || it->verifying) {
+            continue;
+        }
+        const bool running = installProcessRunning(it->setup);
+        /* Inno's log says "Installation process succeeded" before FitGirl
+         * extracts the game payload, so only its post-extract helpers (or the
+         * setup exiting) mean the unpack is actually done. */
+        const bool helperSeen = processNamed(QStringLiteral("QuickSFV.exe"))
+            || processNamed(QStringLiteral("dxwsetup.exe"))
+            || processNamed(QStringLiteral("dxwebsetup.exe"));
+        /* Give Wine a moment to start the setup before absence means failure. */
+        const bool settled = QDateTime::currentMSecsSinceEpoch() - it->startedMs > 15000;
+        const bool finished = helperSeen || (!running && settled);
+        if (!finished) {
+            continue;
+        }
+        caldera_manual_install_stop(appid);
+        killProcessesForSetup(it->setup);
+        killProcessesNamed(QStringLiteral("QuickSFV.exe"));
+        killProcessesNamed(QStringLiteral("dxwsetup.exe"));
+        killProcessesNamed(QStringLiteral("dxwebsetup.exe"));
+        /* FitGirl's last [Run] entry opens a cmd.exe terminal running
+         * host.cmd (site link). Kill it before it can show up. */
+        killProcessesNamed(QStringLiteral("host.cmd"));
+        setInstallerWindowsHidden(false);
+        beginVerify(appid);
+    }
+}
+
+void LibraryModel::notify(const QString &title, const QString &body, bool error) {
+    QProcess::startDetached(QStringLiteral("notify-send"), {
+        QStringLiteral("-a"), QStringLiteral("Caldera"),
+        QStringLiteral("-i"), error ? QStringLiteral("dialog-error") : QStringLiteral("dialog-information"),
+        title, body,
+    });
+}
+
+void LibraryModel::beginVerify(qint64 appid) {
+    auto it = m_pending.find(appid);
+    if (it == m_pending.end() || it->verifying) {
+        return;
+    }
+    it->verifying = true;
+    const QString directory = it->directory;
+    const QString checkFile = QStringLiteral("/tmp/caldera-verify-%1.md5").arg(appid);
+    bool wroteList = false;
+    QFile list(directory + QStringLiteral("/_Redist/fitgirl.md5"));
+    if (list.open(QIODevice::ReadOnly)) {
+        QFile out(checkFile);
+        if (out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            QTextStream stream(&out);
+            while (!list.atEnd()) {
+                const QByteArray line = list.readLine().trimmed();
+                const int star = line.indexOf('*');
+                if (star < 32 || star + 1 >= line.size()) {
+                    continue;
+                }
+                QString relative = QString::fromUtf8(line.mid(star + 1)).trimmed();
+                if (relative.isEmpty()) {
+                    continue;
+                }
+                relative.replace(QLatin1Char('\\'), QLatin1Char('/'));
+                const QString path = QDir::cleanPath(directory + QStringLiteral("/_Redist/") + relative);
+                stream << QString::fromLatin1(line.left(star).trimmed()) << QStringLiteral("  ") << path << QLatin1Char('\n');
+            }
+            wroteList = stream.status() == QTextStream::Ok;
+        }
+    }
+    if (!wroteList) {
+        QFile::remove(checkFile);
+        char found[4096];
+        const bool hasGame = caldera_find_setup_executable(directory.toUtf8().constData(), found, sizeof found) == 0;
+        finishVerify(appid, hasGame, hasGame ? QString() : QStringLiteral("the installer produced no game executable"));
+        return;
+    }
+    QProcess *verify = new QProcess(this);
+    connect(verify, &QProcess::finished, this, [this, appid, verify, checkFile](int code, QProcess::ExitStatus status) {
+        const QString output = QString::fromLocal8Bit(verify->readAllStandardOutput())
+            + QString::fromLocal8Bit(verify->readAllStandardError());
+        verify->deleteLater();
+        QFile::remove(checkFile);
+        finishVerify(appid, status == QProcess::NormalExit && code == 0, output.trimmed());
+    });
+    connect(verify, &QProcess::errorOccurred, this, [this, appid, verify](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart) {
+            return;
+        }
+        QFile::remove(QStringLiteral("/tmp/caldera-verify-%1.md5").arg(appid));
+        verify->deleteLater();
+        finishVerify(appid, false, QStringLiteral("could not start the file checker"));
+    });
+    verify->start(QStringLiteral("md5sum"), {QStringLiteral("-c"), QStringLiteral("--quiet"), checkFile});
+}
+
+void LibraryModel::clearExecutable(qint64 appid) {
+    sqlite3 *db = nullptr;
+    const QByteArray dbUtf8 = QString::fromUtf8(caldera_library_db_path()).toUtf8();
+    if (sqlite3_open(dbUtf8.constData(), &db) != SQLITE_OK) {
+        sqlite3_close(db);
+        return;
+    }
+    sqlite3_stmt *update = nullptr;
+    if (sqlite3_prepare_v2(db, "UPDATE games SET executable=NULL WHERE appid=?", -1, &update, nullptr) == SQLITE_OK) {
+        sqlite3_bind_int64(update, 1, appid);
+        sqlite3_step(update);
+    }
+    sqlite3_finalize(update);
+    sqlite3_close(db);
+}
+
+void LibraryModel::finishVerify(qint64 appid, bool ok, const QString &detail) {
+    auto it = m_pending.find(appid);
+    if (it == m_pending.end()) {
+        return;
+    }
+    const QString directory = it->directory;
+    const QString name = it->name;
+    char found[4096];
+    bool changed = false;
+    if (caldera_find_setup_executable(directory.toUtf8().constData(), found, sizeof found) == 0) {
+        if (caldera_manual_set_executable(appid, found) == 0) {
+            changed = true;
+        }
+    } else {
+        for (const Entry &candidate : m_games) {
+            if (candidate.appid == appid && !candidate.executable.isEmpty()) {
+                clearExecutable(appid);
+                changed = true;
+                break;
+            }
+        }
+    }
+    m_pending.erase(it);
+    if (changed) {
+        reload();
+    }
+    if (ok) {
+        notify(QStringLiteral("Unpack complete"), QStringLiteral("%1 unpacked and all files verified.").arg(name), false);
+        return;
+    }
+    int failed = 0;
+    const QStringList lines = detail.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    for (const QString &line : lines) {
+        if (!line.trimmed().isEmpty()) {
+            ++failed;
+        }
+    }
+    QString body = QStringLiteral("%1 did not unpack cleanly").arg(name);
+    if (failed > 0) {
+        body += QStringLiteral(" — %1 file%2 failed the check").arg(failed).arg(failed == 1 ? QString() : QStringLiteral("s"));
+    } else if (!detail.isEmpty()) {
+        body += QStringLiteral(" — %1").arg(detail);
+    }
+    notify(QStringLiteral("Unpack failed"), body, true);
+}
+
+bool LibraryModel::running(int index) const {
+    const Entry *game = entry(index);
+    if (game == nullptr) {
+        return false;
+    }
+    const QByteArray executable = game->executable.toUtf8();
+    return caldera_game_running(game->appid, executable.constData()) != 0;
+}
+
+bool LibraryModel::stop(int index) {
+    const Entry *game = entry(index);
+    if (game == nullptr) {
+        return false;
+    }
+    const QByteArray executable = game->executable.toUtf8();
+    return caldera_game_stop(game->appid, executable.constData()) == 0;
+}
+
+bool LibraryModel::play(int index) {
+    const Entry *game = entry(index);
+    if (game == nullptr) {
+        return false;
+    }
+    if (game->appid > 0) {
+        return caldera_launch_steam(game->appid) == 0;
+    }
+    const qint64 appid = game->appid;
+    const QString executable = game->executable;
+    if (executable.trimmed().isEmpty() || !QFileInfo::exists(executable)) {
+        clearExecutable(appid);
+        reload();
+        return false;
+    }
+    const QByteArray executableUtf8 = executable.toUtf8();
+    const QByteArray proton = game->proton.toUtf8();
+    const QByteArray arguments = game->arguments.toUtf8();
+    return caldera_launch_custom(executableUtf8.constData(), proton.constData(), arguments.constData(), appid) == 0;
 }
 
 int LibraryModel::count() const {
@@ -118,4 +663,203 @@ QUrl LibraryModel::logo(int index) const {
 QUrl LibraryModel::studio(int index) const {
     const Entry *game = entry(index);
     return game == nullptr ? QUrl() : fileUrl(game->studio);
+}
+
+int LibraryModel::backgroundCount(int index) const {
+    const Entry *game = entry(index);
+    return game == nullptr ? 0 : game->backgrounds.size();
+}
+
+QUrl LibraryModel::background(int index, int image) const {
+    const Entry *game = entry(index);
+    if (game == nullptr || image < 0 || image >= game->backgrounds.size()) {
+        return {};
+    }
+    return fileUrl(game->backgrounds.at(image));
+}
+
+int LibraryModel::backgroundIndex(int index) const {
+    const Entry *game = entry(index);
+    if (game == nullptr) {
+        return 0;
+    }
+    for (int image = 0; image < game->backgrounds.size(); ++image) {
+        if (game->backgrounds.at(image) == game->banner) {
+            return image;
+        }
+    }
+    return 0;
+}
+
+bool LibraryModel::selectPath(int index, int image, const QVector<QString> &images, QString Entry::*field, const char *column, void (LibraryModel::*changed)(int)) {
+    if (index < 0 || index >= m_games.size() || image < 0 || image >= images.size()) {
+        return false;
+    }
+    Entry &game = m_games[index];
+    const QString path = images.at(image);
+    if (game.*field == path) {
+        return true;
+    }
+    char sql[64];
+    snprintf(sql, sizeof sql, "UPDATE games SET %s = ? WHERE appid = ?", column);
+    sqlite3 *db = nullptr;
+    if (sqlite3_open(caldera_library_db_path(), &db) == SQLITE_OK) {
+        sqlite3_stmt *stmt = nullptr;
+        if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) == SQLITE_OK) {
+            const QByteArray utf8 = path.toUtf8();
+            sqlite3_bind_text(stmt, 1, utf8.constData(), -1, SQLITE_TRANSIENT);
+            sqlite3_bind_int64(stmt, 2, game.appid);
+            sqlite3_step(stmt);
+            sqlite3_finalize(stmt);
+        }
+        sqlite3_close(db);
+    }
+    game.*field = path;
+    emit (this->*changed)(index);
+    return true;
+}
+
+void LibraryModel::selectBackground(int index, int image) {
+    if (index < 0 || index >= m_games.size()) {
+        return;
+    }
+    selectPath(index, image, m_games[index].backgrounds, &Entry::banner, "banner", &LibraryModel::bannerChanged);
+}
+
+QString LibraryModel::importImage(qint64 appid, const QString &folder, const QUrl &url) const {
+    const QString source = url.toLocalFile();
+    if (source.isEmpty() || !QFileInfo::exists(source)) {
+        return {};
+    }
+    QString extension = QFileInfo(source).suffix().toLower();
+    if (extension != QLatin1String("png") && extension != QLatin1String("jpg") && extension != QLatin1String("jpeg") && extension != QLatin1String("webp") && extension != QLatin1String("bmp")) {
+        extension = QStringLiteral("png");
+    }
+    const QString directory = QFileInfo(QString::fromUtf8(caldera_library_db_path())).dir().absoluteFilePath(QStringLiteral("images/") + folder + QLatin1Char('/') + QString::number(appid));
+    if (!QDir().mkpath(directory)) {
+        return {};
+    }
+    const QString dest = directory + QStringLiteral("/user-") + QString::number(QDateTime::currentMSecsSinceEpoch()) + QLatin1Char('.') + extension;
+    if (!QFile::copy(source, dest)) {
+        return {};
+    }
+    return dest;
+}
+
+bool LibraryModel::addBackground(int index, const QUrl &url) {
+    if (index < 0 || index >= m_games.size()) {
+        return false;
+    }
+    const QString path = importImage(m_games[index].appid, QStringLiteral("backgrounds"), url);
+    if (path.isEmpty()) {
+        return false;
+    }
+    m_games[index].backgrounds.append(path);
+    emit imagesChanged();
+    selectBackground(index, m_games[index].backgrounds.size() - 1);
+    return true;
+}
+
+int LibraryModel::posterCount(int index) const {
+    const Entry *game = entry(index);
+    return game == nullptr ? 0 : game->posters.size();
+}
+
+QUrl LibraryModel::posterAt(int index, int image) const {
+    const Entry *game = entry(index);
+    if (game == nullptr || image < 0 || image >= game->posters.size()) {
+        return {};
+    }
+    return fileUrl(game->posters.at(image));
+}
+
+int LibraryModel::posterIndex(int index) const {
+    const Entry *game = entry(index);
+    if (game == nullptr) {
+        return 0;
+    }
+    for (int image = 0; image < game->posters.size(); ++image) {
+        if (game->posters.at(image) == game->poster) {
+            return image;
+        }
+    }
+    return 0;
+}
+
+void LibraryModel::selectPoster(int index, int image) {
+    if (index < 0 || index >= m_games.size()) {
+        return;
+    }
+    selectPath(index, image, m_games[index].posters, &Entry::poster, "poster", &LibraryModel::posterChanged);
+}
+
+bool LibraryModel::addPoster(int index, const QUrl &url) {
+    if (index < 0 || index >= m_games.size()) {
+        return false;
+    }
+    const QString path = importImage(m_games[index].appid, QStringLiteral("posters/choices"), url);
+    if (path.isEmpty()) {
+        return false;
+    }
+    m_games[index].posters.append(path);
+    emit imagesChanged();
+    selectPoster(index, m_games[index].posters.size() - 1);
+    return true;
+}
+
+int LibraryModel::logoCount(int index) const {
+    const Entry *game = entry(index);
+    return game == nullptr ? 0 : game->logos.size();
+}
+
+QUrl LibraryModel::logoAt(int index, int image) const {
+    const Entry *game = entry(index);
+    if (game == nullptr || image < 0 || image >= game->logos.size()) {
+        return {};
+    }
+    return fileUrl(game->logos.at(image));
+}
+
+int LibraryModel::logoIndex(int index) const {
+    const Entry *game = entry(index);
+    if (game == nullptr) {
+        return 0;
+    }
+    for (int image = 0; image < game->logos.size(); ++image) {
+        if (game->logos.at(image) == game->logo) {
+            return image;
+        }
+    }
+    return 0;
+}
+
+void LibraryModel::selectLogo(int index, int image) {
+    if (index < 0 || index >= m_games.size()) {
+        return;
+    }
+    selectPath(index, image, m_games[index].logos, &Entry::logo, "logo", &LibraryModel::logoChanged);
+}
+
+bool LibraryModel::addLogo(int index, const QUrl &url) {
+    if (index < 0 || index >= m_games.size()) {
+        return false;
+    }
+    const QString path = importImage(m_games[index].appid, QStringLiteral("logo/choices"), url);
+    if (path.isEmpty()) {
+        return false;
+    }
+    trimLogo(path);
+    m_games[index].logos.append(path);
+    emit imagesChanged();
+    selectLogo(index, m_games[index].logos.size() - 1);
+    return true;
+}
+
+QString LibraryModel::imageResolution(const QUrl &url) const {
+    QImageReader reader(url.toLocalFile());
+    const QSize size = reader.size();
+    if (!size.isValid() || size.width() <= 0 || size.height() <= 0) {
+        return {};
+    }
+    return QStringLiteral("%1×%2").arg(size.width()).arg(size.height());
 }
