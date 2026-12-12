@@ -1,8 +1,8 @@
 #include "sources/manual_add.h"
 
-#include "sources/IGDB_read.h"
+#include "sources/igdb/igdb_read.h"
 #include "sources/library_game.h"
-#include "sources/steam_read.h"
+#include "sources/steam/steam_read.h"
 
 #include <ctype.h>
 #include <dirent.h>

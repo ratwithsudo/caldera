@@ -1,8 +1,8 @@
-#include "game_search.h"
-#include "gamepad.h"
-#include "grid_model.h"
-#include "library_model.h"
-#include "proton_versions.h"
+#include "GameSearch.h"
+#include "Gamepad.h"
+#include "GridModel.h"
+#include "LibraryModel.h"
+#include "ProtonVersions.h"
 
 #include <QFontDatabase>
 #include <QGuiApplication>
