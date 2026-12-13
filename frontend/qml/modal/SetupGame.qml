@@ -15,8 +15,8 @@ Item {
     readonly property int centerBandWidth: 4 * cell + 3 * gap
     readonly property int centerBandX: (panelWidth - centerBandWidth) / 2
     readonly property int innerWidth: panelWidth - panelPad * 2
-    readonly property int panelLeft: board.x + board.cellOrigin(columnFor((width - panelWidth) / 2), 0).x
-    readonly property int panelTop: board.y + board.cellOrigin(0, 2).y
+    readonly property int panelLeft: board.cellOrigin(columnFor((width - panelWidth) / 2), 0).x
+    readonly property int panelTop: board.cellOrigin(0, 2).y
     readonly property real focusCenterX: panelLeft + panelWidth / 2
     readonly property real focusCenterY: panelTop + panelHeight / 2
     property string mode: "add"
@@ -39,7 +39,7 @@ Item {
         if (pitch <= 0)
             return 0
         var originX = (board.width - board.boardWidth) / 2
-        var column = Math.floor((windowX - board.x - originX) / pitch + 1e-6) - 1
+        var column = Math.floor((windowX - originX) / pitch + 1e-6) - 1
         return column < 0 ? 0 : column
     }
 

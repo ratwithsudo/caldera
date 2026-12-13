@@ -21,10 +21,14 @@ struct caldera_dualsense {
     int square;
     int cross;
     int circle;
+    int l1;
+    int r1;
     int triangle_down;
     int square_down;
     int cross_down;
     int circle_down;
+    int l1_down;
+    int r1_down;
     void (*on_circle)(int down, void *user);
     void *circle_user;
 };
@@ -110,6 +114,8 @@ struct caldera_dualsense *caldera_dualsense_open(void) {
         int square = -1;
         int cross = -1;
         int circle = -1;
+        int l1 = -1;
+        int r1 = -1;
         uint8_t button_count = 0;
         uint16_t button_map[KEY_MAX - BTN_MISC + 1] = {0};
         if (ioctl(fd, JSIOCGBUTTONS, &button_count) >= 0 && ioctl(fd, JSIOCGBTNMAP, button_map) >= 0) {
@@ -122,6 +128,10 @@ struct caldera_dualsense *caldera_dualsense_open(void) {
                     cross = button;
                 } else if (button_map[button] == BTN_EAST) {
                     circle = button;
+                } else if (button_map[button] == BTN_TL) {
+                    l1 = button;
+                } else if (button_map[button] == BTN_TR) {
+                    r1 = button;
                 }
             }
         }
@@ -138,6 +148,8 @@ struct caldera_dualsense *caldera_dualsense_open(void) {
         pad->square = square;
         pad->cross = cross;
         pad->circle = circle;
+        pad->l1 = l1;
+        pad->r1 = r1;
         return pad;
     }
     return NULL;
@@ -184,6 +196,10 @@ int caldera_dualsense_pump(struct caldera_dualsense *pad, void (*on_key)(int key
                 handle_button(event.value != 0, initial, &pad->square_down, CALDERA_DS_SQUARE, on_key, user);
             } else if (type == JS_EVENT_BUTTON && event.number == pad->cross) {
                 handle_button(event.value != 0, initial, &pad->cross_down, CALDERA_DS_CROSS, on_key, user);
+            } else if (type == JS_EVENT_BUTTON && event.number == pad->l1) {
+                handle_button(event.value != 0, initial, &pad->l1_down, CALDERA_DS_L1, on_key, user);
+            } else if (type == JS_EVENT_BUTTON && event.number == pad->r1) {
+                handle_button(event.value != 0, initial, &pad->r1_down, CALDERA_DS_R1, on_key, user);
             } else if (type == JS_EVENT_BUTTON && event.number == pad->circle) {
                 int down = event.value != 0;
                 int was = pad->circle_down;

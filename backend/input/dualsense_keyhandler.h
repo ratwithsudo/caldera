@@ -13,7 +13,9 @@ enum caldera_dualsense_key {
     CALDERA_DS_TRIANGLE,
     CALDERA_DS_SQUARE,
     CALDERA_DS_CROSS,
-    CALDERA_DS_CIRCLE
+    CALDERA_DS_CIRCLE,
+    CALDERA_DS_L1,
+    CALDERA_DS_R1
 };
 
 struct caldera_dualsense;

@@ -14,7 +14,8 @@ Window {
     property int progressTick: 0
     property var stack: ["libraryList"]
     readonly property string page: stack[stack.length - 1]
-    readonly property bool inLibrary: page === "libraryList" || page === "gameFront"
+    readonly property bool onFront: page === "gameFront" || page === "gameConfig"
+    readonly property bool inLibrary: page === "libraryList" || onFront
 
     function has(name) {
         return stack.indexOf(name) !== -1
@@ -43,7 +44,7 @@ Window {
         var next = stack.slice()
         var at = -1
         for (var i = 0; i < next.length; ++i) {
-            if (next[i] === "libraryList" || next[i] === "gameFront")
+            if (next[i] === "libraryList" || next[i] === "gameFront" || next[i] === "gameConfig")
                 at = i
         }
         if (at < 0)
@@ -67,6 +68,13 @@ Window {
         showLibrary("libraryList")
     }
 
+    function showConfig() {
+        if (!browse.onGame)
+            return
+        config.open()
+        showLibrary("gameConfig")
+    }
+
     function localPath(fileUrl) {
         var text = fileUrl.toString()
         if (text.indexOf("file://") === 0)
@@ -85,9 +93,35 @@ Window {
         }
     }
 
+    Item {
+        id: gridBox
+        x: devGrid.x + (devGrid.width - devGrid.boardWidth) / 2
+        y: devGrid.y + (devGrid.height - devGrid.boardHeight) / 2
+        width: devGrid.boardWidth
+        height: devGrid.boardHeight
+        z: 1
+        clip: true
+    }
+
+    QtObject {
+        id: localBoard
+        property int x: 0
+        property int y: 0
+        property int cell: devGrid.cell
+        property int gap: devGrid.gap
+        property int width: gridBox.width
+        property int boardWidth: gridBox.width
+        property int slotsAcross: devGrid.slotsAcross
+        property int slotsDown: devGrid.slotsDown
+
+        function cellOrigin(column, row) {
+            return Qt.point((column + 1) * (cell + gap), row * (cell + gap))
+        }
+    }
+
     BrowseView {
         id: browse
-        board: devGrid
+        board: localBoard
     }
 
     BackgroundImage {
@@ -96,50 +130,25 @@ Window {
         focusedIndex: browse.focusedIndex
         focusX: {
             if (root.page === "setup")
-                return setupCard.x + setup.focusCenterX
-            if (root.page === "settings")
-                return settingsCard.x + settings.focusCenterX
+                return gridBox.x + setupCard.x + setup.focusCenterX
             if (root.page === "search")
-                return searchCard.x + search.focusCenterX
+                return gridBox.x + searchCard.x + search.focusCenterX
             if (root.inLibrary)
-                return radialCard.x + radialCard.width / 2
+                return gridBox.x + radialCard.x + radialCard.width / 2
             return listCard.x + browse.cardWidth / 2
         }
         focusY: {
             if (root.page === "setup")
-                return setupCard.y + setup.focusCenterY
-            if (root.page === "settings")
-                return settingsCard.y + settings.focusCenterY
+                return gridBox.y + setupCard.y + setup.focusCenterY
             if (root.page === "search")
-                return searchCard.y + search.focusCenterY
+                return gridBox.y + searchCard.y + search.focusCenterY
             if (root.inLibrary)
-                return radialCard.y + radialCard.height / 2
+                return gridBox.y + radialCard.y + radialCard.height / 2
             return listCard.y + browse.focusedOffset + browse.focusHeight / 2
         }
-        focusRadius: root.page === "settings"
-                     ? Math.max(settings.focusWidth, settings.focusHeight) * 0.7
-                     : Math.max(browse.cardWidth, browse.focusHeight) * 0.7
+        focusRadius: Math.max(browse.cardWidth, browse.focusHeight) * 0.7
         cell: devGrid.cell
         gap: devGrid.gap
-    }
-
-    Item {
-        anchors.fill: parent
-        z: -1
-        clip: true
-
-        LibraryCard {
-            id: radialCard
-            edge: "left"
-            revealed: root.inLibrary
-            width: browse.spotDiameter
-            height: browse.spotDiameter
-            homeX: browse.spotX - (root.page === "gameFront" ? 5 * browse.column : 0) - width / 2
-            homeY: browse.spotY - height / 2
-            RadialCard {
-                anchors.fill: parent
-            }
-        }
     }
 
     DevGrid {
@@ -150,8 +159,24 @@ Window {
         z: 0
     }
 
+    LibraryCard {
+        id: radialCard
+        parent: root
+        edge: "left"
+        revealed: root.inLibrary
+        z: 0
+        width: browse.spotDiameter
+        height: browse.spotDiameter
+        homeX: gridBox.x + browse.spotX - (root.onFront ? 5 * browse.column : 0) - width / 2
+        homeY: gridBox.y + browse.spotY - height / 2
+        RadialCard {
+            anchors.fill: parent
+        }
+    }
+
     LibraryStage {
         id: stage
+        parent: gridBox
         anchors.fill: parent
         z: 1
 
@@ -177,7 +202,7 @@ Window {
             id: logoCard
             edge: "left"
             revealed: root.inLibrary
-            homeX: browse.logoX - (root.page === "gameFront" ? 5 * browse.column : 0)
+            homeX: browse.logoX - (root.onFront ? 5 * browse.column : 0)
             homeY: browse.logoY
             width: browse.logoWidth
             height: browse.logoHeight
@@ -232,7 +257,7 @@ Window {
                 anchors.fill: parent
                 cell: devGrid.cell
                 gap: devGrid.gap
-                board: devGrid
+                board: localBoard
             }
         }
 
@@ -250,32 +275,39 @@ Window {
                 anchors.fill: parent
                 cell: devGrid.cell
                 gap: devGrid.gap
-                board: devGrid
+                board: localBoard
             }
         }
 
-        LibraryCard {
-            id: settingsCard
-            edge: "right"
-            revealed: root.page === "settings"
-            homeX: 0
-            homeY: 0
-            width: stage.width
-            height: stage.height
-            zOrder: 3
-            GameSettings {
-                id: settings
-                anchors.fill: parent
-                gameIndex: browse.focusedIndex
-                cell: devGrid.cell
-                gap: devGrid.gap
-                board: devGrid
-            }
+    }
+
+    LibraryCard {
+        id: configCard
+        parent: root
+        edge: "right"
+        revealed: root.page === "gameConfig"
+        readonly property int span: 12 * devGrid.cell + 11 * devGrid.gap
+        homeX: gridBox.x + gridBox.width - span
+        homeY: 0
+        width: root.width - homeX
+        height: root.height
+        zOrder: 3
+        GameConfigCard {
+            id: config
+            anchors.fill: parent
+            gameIndex: browse.focusedIndex
+            cell: devGrid.cell
+            gap: devGrid.gap
+            contentY: gridBox.y
+            contentWidth: configCard.span
+            contentHeight: gridBox.height
+            shown: configCard.revealed
         }
     }
 
     Item {
         id: promptBar
+        parent: gridBox
         z: 2
         opacity: root.inLibrary ? 1 : 0
         anchors.left: parent.left
@@ -293,11 +325,6 @@ Window {
             anchors.verticalCenter: parent.verticalCenter
             spacing: devGrid.gap
 
-            DualSenseKeymap {
-                visible: browse.onGame && !browse.needsUnpack
-                input: "square"
-                label: "EDIT"
-            }
             DualSenseKeymap {
                 visible: !browse.onGame
                 input: "cross"
@@ -328,8 +355,6 @@ Window {
                 search.close()
             if (root.page !== "setup")
                 setup.close()
-            if (root.page !== "settings")
-                settings.close()
         }
     }
 
@@ -347,10 +372,6 @@ Window {
             search.open()
             root.push("search")
         }
-        function onEdit() {
-            settings.open()
-            root.push("settings")
-        }
         function onUnpack(name) {
             setup.openUnpack(name)
             root.push("setup")
@@ -364,6 +385,10 @@ Window {
         function onSquare() {
             if (root.page === "setup") {
                 setup.pickFile()
+                return
+            }
+            if (root.page === "gameConfig") {
+                config.pickExecutable()
                 return
             }
             if (root.inLibrary)
@@ -381,7 +406,21 @@ Window {
                     search.release()
                 return
             }
-            if (root.page === "search" || root.page === "settings")
+            if (root.page === "gameConfig") {
+                if (config.cancelChange() || config.cancelDrop())
+                    return
+                if (config.editingPath) {
+                    config.editingPath = false
+                    return
+                }
+                if (config.editingText) {
+                    config.editingText = false
+                    return
+                }
+                root.showFront()
+                return
+            }
+            if (root.page === "search")
                 root.pop()
         }
         function onCircleHeld() {
@@ -393,6 +432,8 @@ Window {
                 setup.beginEdit()
                 return
             }
+            if (root.page === "gameConfig" && (config.pastePath() || config.dropOpen))
+                return
             if (root.inLibrary)
                 browse.triangle()
         }
@@ -412,8 +453,10 @@ Window {
                 root.home()
                 return
             }
-            if (root.page === "settings") {
-                settings.selectImage()
+            if (root.page === "gameConfig") {
+                if (config.editPath() || config.editText() || config.changeDrop())
+                    return
+                config.activate()
                 return
             }
             if (root.page === "search") {
@@ -432,8 +475,8 @@ Window {
                 setup.moveFocus(1)
             else if (root.page === "search")
                 search.moveFocus(1)
-            else if (root.page === "settings")
-                settings.moveItem(1)
+            else if (root.page === "gameConfig")
+                config.moveItem(1)
             else if (root.inLibrary)
                 browse.move(1)
         }
@@ -442,22 +485,32 @@ Window {
                 setup.moveFocus(-1)
             else if (root.page === "search")
                 search.moveFocus(-1)
-            else if (root.page === "settings")
-                settings.moveItem(-1)
+            else if (root.page === "gameConfig")
+                config.moveItem(-1)
             else if (root.inLibrary)
                 browse.move(-1)
         }
         function onLeft() {
-            if (root.page === "settings")
-                settings.moveImage(-1)
+            if (root.page === "gameConfig")
+                config.moveImage(-1)
             else if (root.page === "gameFront")
                 root.showList()
         }
+        function onL1() {
+            if (root.page === "gameConfig")
+                config.cyclePage(-1)
+        }
+        function onR1() {
+            if (root.page === "gameConfig")
+                config.cyclePage(1)
+        }
         function onRight() {
-            if (root.page === "settings")
-                settings.moveImage(1)
+            if (root.page === "gameConfig")
+                config.moveImage(1)
             else if (root.page === "libraryList")
                 root.showFront()
+            else if (root.page === "gameFront")
+                root.showConfig()
         }
     }
 }

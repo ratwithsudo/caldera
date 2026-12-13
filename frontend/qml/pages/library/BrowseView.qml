@@ -16,11 +16,11 @@ QtObject {
     readonly property int restHeight: board.cell
     readonly property int focusedOffset: focusedIndex * (restHeight + board.gap)
 
-    readonly property int promptY: board.y + board.cellOrigin(0, board.slotsDown - 1).y
+    readonly property int promptY: board.cellOrigin(0, board.slotsDown - 1).y
     readonly property int dockBottom: promptY - board.cell - board.gap
     readonly property int statusHeight: 2 * board.cell + board.gap
     readonly property int focusBottom: dockBottom - (onGame ? statusHeight + board.cell + board.gap : 0)
-    readonly property int listX: board.x + board.cellOrigin(0, 1).x
+    readonly property int listX: board.cellOrigin(0, 1).x
     readonly property int listY: focusBottom - focusedOffset - focusHeight
 
     readonly property int column: board.cell + board.gap

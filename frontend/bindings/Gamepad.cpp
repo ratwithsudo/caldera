@@ -105,6 +105,12 @@ void Gamepad::onKey(int key, void *user) {
     case CALDERA_DS_CIRCLE:
         emit self->circle();
         break;
+    case CALDERA_DS_L1:
+        emit self->l1();
+        break;
+    case CALDERA_DS_R1:
+        emit self->r1();
+        break;
     default:
         break;
     }

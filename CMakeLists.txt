@@ -24,11 +24,15 @@ set(CALDERA_QML
     frontend/qml/pages/library/GameListCard.qml
     frontend/qml/pages/library/LogoCard.qml
     frontend/qml/pages/library/RadialCard.qml
+    frontend/qml/pages/library/GameConfigCard.qml
     frontend/qml/components/BackgroundImage.qml
     frontend/qml/components/LibraryRow.qml
     frontend/qml/components/VerticalGameList.qml
     frontend/qml/components/StatusBlock.qml
-    frontend/qml/modal/GameSettings.qml
+    frontend/qml/components/primitives/list/List.qml
+    frontend/qml/components/primitives/list/PathList.qml
+    frontend/qml/components/primitives/list/TextList.qml
+    frontend/qml/components/primitives/list/DropList.qml
     frontend/qml/modal/SearchGame.qml
     frontend/qml/modal/SetupGame.qml
     frontend/qml/keymaps/DualSenseKeymap.qml

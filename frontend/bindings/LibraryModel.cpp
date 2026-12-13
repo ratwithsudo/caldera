@@ -4,7 +4,9 @@
 #include "sources/manual_add.h"
 #include "sources/steam/steam_read.h"
 
+#include <QClipboard>
 #include <QDateTime>
+#include <QGuiApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -643,6 +645,68 @@ QUrl LibraryModel::fileUrl(const QString &path) {
 QString LibraryModel::name(int index) const {
     const Entry *game = entry(index);
     return game == nullptr ? QString() : game->name;
+}
+
+QString LibraryModel::executable(int index) const {
+    const Entry *game = entry(index);
+    return game == nullptr ? QString() : game->executable;
+}
+
+QString LibraryModel::protonName(int index) const {
+    const Entry *game = entry(index);
+    return game == nullptr ? QString() : game->proton;
+}
+
+QString LibraryModel::arguments(int index) const {
+    const Entry *game = entry(index);
+    return game == nullptr ? QString() : game->arguments;
+}
+
+bool LibraryModel::setGameText(int index, const QString &column, const QString &value) {
+    const Entry *game = entry(index);
+    if (game == nullptr) {
+        return false;
+    }
+    const QByteArray field = column.toUtf8();
+    const char *allowed[] = {"name", "executable", "proton", "arguments"};
+    bool known = false;
+    for (const char *name : allowed) {
+        if (field == name) {
+            known = true;
+            break;
+        }
+    }
+    if (!known) {
+        return false;
+    }
+    sqlite3 *db = nullptr;
+    const QByteArray dbUtf8 = QString::fromUtf8(caldera_library_db_path()).toUtf8();
+    if (sqlite3_open(dbUtf8.constData(), &db) != SQLITE_OK) {
+        sqlite3_close(db);
+        return false;
+    }
+    const QByteArray sql = "UPDATE games SET " + field + "=? WHERE appid=?";
+    sqlite3_stmt *update = nullptr;
+    bool ok = sqlite3_prepare_v2(db, sql.constData(), -1, &update, nullptr) == SQLITE_OK;
+    if (ok) {
+        const QByteArray text = value.toUtf8();
+        sqlite3_bind_text(update, 1, text.constData(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_int64(update, 2, game->appid);
+        ok = sqlite3_step(update) == SQLITE_DONE;
+    }
+    sqlite3_finalize(update);
+    sqlite3_close(db);
+    if (!ok) {
+        return false;
+    }
+    reload();
+    emit libraryChanged();
+    return true;
+}
+
+QString LibraryModel::clipboardText() const {
+    const QClipboard *clipboard = QGuiApplication::clipboard();
+    return clipboard == nullptr ? QString() : clipboard->text();
 }
 
 QUrl LibraryModel::poster(int index) const {

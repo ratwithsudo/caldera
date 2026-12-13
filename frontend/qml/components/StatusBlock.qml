@@ -35,7 +35,7 @@ Rectangle {
 
     Item {
         anchors.fill: parent
-        anchors.margins: Config.margin
+        anchors.margins: Config.componentMargin
 
         Text {
             id: caption

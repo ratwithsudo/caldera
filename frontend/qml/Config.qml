@@ -16,7 +16,8 @@ QtObject {
     
     readonly property int iconSize: 42
     readonly property int padding: 3
-    readonly property int margin: 8
+    readonly property int componentMargin: 8
+    readonly property int margin: 10
     readonly property int border: 4
     readonly property real blur: 1
     readonly property real cardBlur: 1

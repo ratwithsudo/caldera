@@ -16,6 +16,11 @@ public:
 
     int count() const;
     Q_INVOKABLE QString name(int index) const;
+    Q_INVOKABLE QString executable(int index) const;
+    Q_INVOKABLE QString protonName(int index) const;
+    Q_INVOKABLE QString arguments(int index) const;
+    Q_INVOKABLE bool setGameText(int index, const QString &column, const QString &value);
+    Q_INVOKABLE QString clipboardText() const;
     Q_INVOKABLE QUrl poster(int index) const;
     Q_INVOKABLE QUrl banner(int index) const;
     Q_INVOKABLE QUrl logo(int index) const;

@@ -29,6 +29,8 @@ signals:
     void cross();
     void circle();
     void circleHeld();
+    void l1();
+    void r1();
 
 private:
     void ensureOpen();
