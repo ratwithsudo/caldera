@@ -177,8 +177,18 @@ Window {
     LibraryStage {
         id: stage
         parent: gridBox
-        anchors.fill: parent
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: parent.width - (root.page === "gameConfig" ? configCard.span : 0)
         z: 1
+
+        Behavior on width {
+            NumberAnimation {
+                duration: Config.animationDuration
+                easing.type: Easing.InOutCubic
+            }
+        }
 
         LibraryCard {
             id: listCard
@@ -306,29 +316,149 @@ Window {
     }
 
     Item {
-        id: promptBar
+        id: leftPromptDock
         parent: gridBox
-        z: 2
-        opacity: root.inLibrary ? 1 : 0
-        anchors.left: parent.left
-        anchors.right: parent.right
-        height: devGrid.cell
         y: browse.promptY
+        height: devGrid.cell
+        width: Math.max(stackPrompt.width, cyclePrompt.width + devGrid.gap + frontPrompt.width) + devGrid.cell + devGrid.gap
+        readonly property int listSpan: browse.listX + browse.cardWidth + devGrid.gap
+        x: root.page === "libraryList" ? listSpan : 0
+        z: 2
 
-        Behavior on opacity {
-            NumberAnimation { duration: Config.animationDuration }
+        Behavior on x {
+            NumberAnimation {
+                duration: Config.animationDuration
+                easing.type: Easing.InOutCubic
+            }
+        }
+    }
+
+    LibraryCard {
+        id: leftPromptBlock
+        parent: leftPromptDock
+        edge: "left"
+        revealed: root.inLibrary
+        homeX: 0
+        homeY: 0
+        width: parent.width
+        height: parent.height
+        zOrder: 2
+        clip: true
+
+        LibraryCard {
+            edge: "left"
+            revealed: root.page === "libraryList"
+            homeX: devGrid.cell + devGrid.gap
+            homeY: (leftPromptBlock.height - cyclePrompt.height) / 2
+            width: cyclePrompt.width
+            height: cyclePrompt.height
+            DualSenseKeymap {
+                id: cyclePrompt
+                input: "down"
+                label: "CYCLE GAMES"
+                color: "white"
+                cell: devGrid.cell
+                gap: devGrid.gap
+            }
         }
 
-        Row {
-            anchors.right: parent.right
-            anchors.rightMargin: Math.max(0, (promptBar.width - devGrid.boardWidth) / 2)
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: devGrid.gap
-
+        LibraryCard {
+            edge: "left"
+            revealed: root.page === "libraryList"
+            homeX: devGrid.cell + devGrid.gap + cyclePrompt.width + devGrid.gap
+            homeY: (leftPromptBlock.height - frontPrompt.height) / 2
+            width: frontPrompt.width
+            height: frontPrompt.height
             DualSenseKeymap {
-                visible: !browse.onGame
+                id: frontPrompt
+                input: "left"
+                label: "GAME FRONT"
+                color: "white"
+                cell: devGrid.cell
+                gap: devGrid.gap
+            }
+        }
+
+        LibraryCard {
+            edge: "left"
+            revealed: root.page === "gameFront"
+            homeX: devGrid.cell + devGrid.gap
+            homeY: (leftPromptBlock.height - stackPrompt.height) / 2
+            width: stackPrompt.width
+            height: stackPrompt.height
+            DualSenseKeymap {
+                id: stackPrompt
+                input: "left"
+                label: "GAME STACK"
+                color: "white"
+                cell: devGrid.cell
+                gap: devGrid.gap
+            }
+        }
+    }
+
+    LibraryCard {
+        id: rightPromptBlock
+        parent: gridBox
+        edge: "right"
+        revealed: root.inLibrary
+        readonly property int pad: devGrid.cell + devGrid.gap
+        readonly property int promptWidth: Math.max(configurePrompt.width, exitPrompt.width, addPrompt.width)
+        homeX: stage.width - width
+        homeY: browse.promptY
+        width: promptWidth + pad
+        height: devGrid.cell
+        zOrder: 2
+        clip: true
+
+        LibraryCard {
+            edge: "right"
+            revealed: root.page === "gameFront" && browse.onGame
+            homeX: rightPromptBlock.width - width - rightPromptBlock.pad
+            homeY: (rightPromptBlock.height - configurePrompt.height) / 2
+            width: configurePrompt.width
+            height: configurePrompt.height
+            DualSenseKeymap {
+                id: configurePrompt
+                input: "right"
+                label: "CONFIGURE GAME"
+                color: "white"
+                cell: devGrid.cell
+                gap: devGrid.gap
+            }
+        }
+
+        LibraryCard {
+            edge: "right"
+            revealed: root.page === "gameConfig"
+            homeX: rightPromptBlock.width - width - rightPromptBlock.pad
+            homeY: (rightPromptBlock.height - exitPrompt.height) / 2
+            width: exitPrompt.width
+            height: exitPrompt.height
+            DualSenseKeymap {
+                id: exitPrompt
+                input: "left"
+                label: "EXIT WITHOUT SAVE"
+                color: config.itemChanging ? Config.colorInactive : "white"
+                cell: devGrid.cell
+                gap: devGrid.gap
+            }
+        }
+
+        LibraryCard {
+            edge: "right"
+            revealed: !browse.onGame
+            homeX: rightPromptBlock.width - width - rightPromptBlock.pad
+            homeY: (rightPromptBlock.height - addPrompt.height) / 2
+            width: addPrompt.width
+            height: addPrompt.height
+            DualSenseKeymap {
+                id: addPrompt
                 input: "cross"
                 label: "SIMPLE ADD GAME"
+                color: "white"
+                cell: devGrid.cell
+                gap: devGrid.gap
             }
         }
     }
@@ -477,7 +607,7 @@ Window {
                 search.moveFocus(1)
             else if (root.page === "gameConfig")
                 config.moveItem(1)
-            else if (root.inLibrary)
+            else if (root.page === "libraryList")
                 browse.move(1)
         }
         function onUp() {
@@ -487,14 +617,21 @@ Window {
                 search.moveFocus(-1)
             else if (root.page === "gameConfig")
                 config.moveItem(-1)
-            else if (root.inLibrary)
+            else if (root.page === "libraryList")
                 browse.move(-1)
         }
         function onLeft() {
-            if (root.page === "gameConfig")
-                config.moveImage(-1)
-            else if (root.page === "gameFront")
+            if (root.page === "gameConfig") {
+                if (config.changing)
+                    config.moveImage(-1)
+                else if (!config.itemChanging)
+                    root.showFront()
+                return
+            }
+            if (root.page === "gameFront")
                 root.showList()
+            else if (root.page === "libraryList")
+                root.showFront()
         }
         function onL1() {
             if (root.page === "gameConfig")

@@ -17,6 +17,7 @@ Item {
     property bool editingPath: false
     property bool editingText: false
     property bool dropOpen: false
+    readonly property bool itemChanging: changing || editingPath || editingText || dropOpen
     property int dropIndex: 0
     property int pageIndex: 0
     readonly property var pageNames: ["APPEARANCE", "CONFIG"]
@@ -661,5 +662,16 @@ Item {
         gap: root.gap
         focusHeight: root.configIndex === 2 ? root.dropRowHeight : root.pathRowHeight
         delegate: configRow
+    }
+
+    DualSenseKeymap {
+        z: 2
+        x: root.contentWidth - root.panelPad - width
+        y: root.contentY + root.contentHeight - root.cell + (root.cell - height) / 2
+        input: "circle"
+        label: "SAVE & EXIT CONFIG"
+        color: "white"
+        cell: root.cell
+        gap: root.gap
     }
 }
