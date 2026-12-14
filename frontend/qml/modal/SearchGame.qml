@@ -32,30 +32,38 @@ Item {
 
     function open() {
         held = false
-        queryField.text = ""
+        searchBox.text = ""
         visible = true
-        queryField.forceActiveFocus()
+        searchBox.focusField()
         igdb.search("")
     }
 
     function close() {
         visible = false
         held = false
-        queryField.focus = false
+        searchBox.clearFocus()
     }
 
     function hold() {
         held = true
-        queryField.focus = false
+        searchBox.clearFocus()
     }
 
     function release() {
         held = false
-        queryField.forceActiveFocus()
+        searchBox.focusField()
     }
 
     function moveFocus(delta) {
         igdb.moveFocus(delta)
+    }
+
+    function face(button) {
+        searchBox.pressFace(button)
+    }
+
+    function toggleHints() {
+        searchBox.hints = !searchBox.hints
     }
 
     Rectangle {
@@ -90,69 +98,34 @@ Item {
             color: Config.colorActive
         }
 
-        Item {
-            id: searchBar
-            x: root.panelPad
-            y: header.y + header.height + root.gap
-            width: root.innerWidth
-            height: root.cell
-
-            Text {
-                anchors.fill: parent
-                anchors.leftMargin: Config.padding
-                anchors.rightMargin: Config.padding
-                visible: queryField.text.length === 0
-                text: "SEARCH"
-                color: "#8a8a8a"
-                verticalAlignment: Text.AlignVCenter
-                font.family: Config.font
-                font.pixelSize: Config.fontSize
-                font.bold: false
-            }
-
-            TextInput {
-                id: queryField
-                anchors.fill: parent
-                anchors.leftMargin: Config.padding
-                anchors.rightMargin: Config.padding
-                color: "white"
-                clip: true
-                verticalAlignment: TextInput.AlignVCenter
-                font.family: Config.font
-                font.pixelSize: Config.fontSize
-                font.bold: false
-                maximumLength: 80
-                selectByMouse: true
-                onTextChanged: searchDelay.restart()
-                Keys.onDownPressed: function (event) {
-                    root.moveFocus(1)
-                    event.accepted = true
-                }
-                Keys.onUpPressed: function (event) {
-                    root.moveFocus(-1)
-                    event.accepted = true
-                }
-            }
-
-            Rectangle {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                height: 1
-                color: "white"
-            }
+        T9Keypad {
+            id: searchBox
+            anchors.fill: parent
+            textX: root.panelPad
+            textY: header.y + header.height + root.gap
+            textWidth: root.innerWidth
+            textHeight: root.cell
+            side: "right"
+            align: "start"
+            cell: root.cell
+            gap: root.gap
+            placeholder: "SEARCH"
+            maximumLength: 80
+            onTextChanged: searchDelay.restart()
+            onDownPressed: root.moveFocus(1)
+            onUpPressed: root.moveFocus(-1)
         }
 
         Timer {
             id: searchDelay
             interval: 300
-            onTriggered: igdb.search(queryField.text)
+            onTriggered: igdb.search(searchBox.text)
         }
 
         Item {
             id: results
             x: root.panelPad
-            y: searchBar.y + searchBar.height + root.gap
+            y: searchBox.textY + searchBox.textHeight + root.gap
             width: root.innerWidth
             height: panel.height - y - root.panelPad
             clip: true

@@ -5,6 +5,9 @@
 #include <QSocketNotifier>
 #include <QTimer>
 
+#include <algorithm>
+#include <cmath>
+
 Gamepad::Gamepad(QObject *parent) : QObject(parent) {
     m_reconnect = new QTimer(this);
     m_reconnect->setInterval(1000);
@@ -23,6 +26,14 @@ Gamepad::~Gamepad() {
 
 bool Gamepad::active() const {
     return m_active;
+}
+
+qreal Gamepad::stickX() const {
+    return m_stickX;
+}
+
+qreal Gamepad::stickY() const {
+    return m_stickY;
 }
 
 void Gamepad::setActive(bool active) {
@@ -44,9 +55,10 @@ void Gamepad::ensureOpen() {
     if (m_pad == nullptr) {
         return;
     }
+    caldera_dualsense_watch_circle(m_pad, &Gamepad::onCircle, this);
+    caldera_dualsense_watch_stick(m_pad, &Gamepad::onStick, this);
     m_notifier = new QSocketNotifier(caldera_dualsense_fd(m_pad), QSocketNotifier::Read, this);
     connect(m_notifier, &QSocketNotifier::activated, this, [this] { readEvents(); });
-    caldera_dualsense_watch_circle(m_pad, &Gamepad::onCircle, this);
 }
 
 void Gamepad::closeDevice() {
@@ -60,6 +72,18 @@ void Gamepad::readEvents() {
     if (caldera_dualsense_pump(m_pad, &Gamepad::onKey, this) < 0) {
         closeDevice();
     }
+}
+
+void Gamepad::onStick(int x, int y, void *user) {
+    auto *self = static_cast<Gamepad *>(user);
+    const qreal nx = std::clamp(x / 32767.0, -1.0, 1.0);
+    const qreal ny = std::clamp(y / 32767.0, -1.0, 1.0);
+    if (std::abs(nx - self->m_stickX) < 0.001 && std::abs(ny - self->m_stickY) < 0.001) {
+        return;
+    }
+    self->m_stickX = nx;
+    self->m_stickY = ny;
+    emit self->stickChanged();
 }
 
 void Gamepad::onCircle(int down, void *user) {
@@ -77,9 +101,6 @@ void Gamepad::onCircle(int down, void *user) {
 
 void Gamepad::onKey(int key, void *user) {
     auto *self = static_cast<Gamepad *>(user);
-    if (!self->m_active) {
-        return;
-    }
     switch (key) {
     case CALDERA_DS_LEFT:
         emit self->left();
@@ -110,6 +131,9 @@ void Gamepad::onKey(int key, void *user) {
         break;
     case CALDERA_DS_R1:
         emit self->r1();
+        break;
+    case CALDERA_DS_CREATE:
+        emit self->createPressed();
         break;
     default:
         break;

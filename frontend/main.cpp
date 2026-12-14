@@ -4,12 +4,114 @@
 #include "LibraryModel.h"
 #include "ProtonVersions.h"
 
+#include <QDir>
+#include <QDirIterator>
+#include <QEvent>
+#include <QFile>
+#include <QFileInfo>
 #include <QFontDatabase>
 #include <QGuiApplication>
+#include <QKeyEvent>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QTextStream>
+#include <QTimer>
 
 #include <cstdio>
+#include <functional>
+
+namespace {
+
+/* A file URL is not a member of the Caldera module, so types like DevGrid vanish.
+ * Publish a disk module with no "prefer qrc" line and search it first. */
+QString installDiskModule(const QString &sourceRoot) {
+    const QString importRoot = QStringLiteral("/tmp/opencode/caldera-qml-import");
+    QDir moduleDir(importRoot + QStringLiteral("/Caldera"));
+    moduleDir.removeRecursively();
+    moduleDir.mkpath(QStringLiteral("."));
+
+    QFile qmldirFile(moduleDir.filePath(QStringLiteral("qmldir")));
+    if (!qmldirFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        return {};
+    }
+    QTextStream qmldir(&qmldirFile);
+    qmldir << "module Caldera\n";
+
+    QDirIterator it(sourceRoot, {QStringLiteral("*.qml")}, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString source = QFileInfo(it.next()).absoluteFilePath();
+        const QString fileName = QFileInfo(source).fileName();
+        const QString typeName = QFileInfo(source).completeBaseName();
+        QFile::remove(moduleDir.filePath(fileName));
+        if (!QFile::link(source, moduleDir.filePath(fileName))) {
+            std::fprintf(stderr, "QML dev mode: could not link %s\n", qPrintable(fileName));
+            continue;
+        }
+        if (typeName == QLatin1String("Config")) {
+            qmldir << "singleton Config 1.0 Config.qml\n";
+        } else {
+            qmldir << typeName << " 1.0 " << fileName << "\n";
+        }
+    }
+    qmldir << "depends QtQuick\n";
+    return importRoot;
+}
+
+bool devModeFromConfig() {
+    QFile file(QStringLiteral(CALDERA_QML_SOURCE_DIR) + QStringLiteral("/Config.qml"));
+    if (!file.open(QIODevice::ReadOnly)) {
+        return false;
+    }
+    const QString text = QString::fromUtf8(file.readAll());
+    const int at = text.indexOf(QLatin1String("devMode:"));
+    if (at < 0) {
+        return false;
+    }
+    return text.mid(at + 8).trimmed().startsWith(QLatin1String("true"));
+}
+
+class DevReload : public QObject {
+public:
+    DevReload(QQmlApplicationEngine *engine, std::function<void()> load, QObject *parent = nullptr)
+        : QObject(parent), m_engine(engine), m_load(std::move(load)) {}
+
+    void reload() {
+        if (m_loading) {
+            return;
+        }
+        m_loading = true;
+        m_engine->clearComponentCache();
+        m_engine->clearSingletons();
+        const auto roots = m_engine->rootObjects();
+        for (QObject *root : roots) {
+            root->deleteLater();
+        }
+        QTimer::singleShot(0, this, [this] {
+            m_load();
+            m_loading = false;
+            std::fprintf(stderr, "reloaded QML from %s\n", CALDERA_QML_SOURCE_DIR);
+        });
+    }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override {
+        if (event->type() == QEvent::KeyPress) {
+            const auto *key = static_cast<const QKeyEvent *>(event);
+            if (key->key() == Qt::Key_F5 && !key->isAutoRepeat()) {
+                reload();
+                return true;
+            }
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    QQmlApplicationEngine *m_engine = nullptr;
+    std::function<void()> m_load;
+    bool m_loading = false;
+};
+
+} // namespace
 
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
@@ -17,7 +119,20 @@ int main(int argc, char *argv[]) {
         || QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/GeistMono-Bold.ttf")) < 0) {
         std::fprintf(stderr, "failed to load Geist Mono\n");
     }
+
+    const bool devMode = devModeFromConfig();
+    if (devMode) {
+        qputenv("QML_DISABLE_DISK_CACHE", "1");
+    }
+
     QQmlApplicationEngine engine;
+    if (devMode) {
+        const QString importRoot = installDiskModule(QStringLiteral(CALDERA_QML_SOURCE_DIR));
+        if (!importRoot.isEmpty()) {
+            engine.addImportPath(importRoot);
+        }
+        std::fprintf(stderr, "QML dev mode: loading from %s (F5 reloads)\n", CALDERA_QML_SOURCE_DIR);
+    }
 
     GridModel grid;
     Gamepad controller;
@@ -36,7 +151,13 @@ int main(int argc, char *argv[]) {
         &app,
         [] { QCoreApplication::exit(1); },
         Qt::QueuedConnection);
-    engine.loadFromModule("Caldera", "HomeScreen");
+
+    const auto load = [&engine] { engine.loadFromModule("Caldera", "HomeScreen"); };
+    DevReload reloader(&engine, load);
+    if (devMode) {
+        app.installEventFilter(&reloader);
+    }
+    load();
 
     if (engine.rootObjects().isEmpty()) {
         return 1;

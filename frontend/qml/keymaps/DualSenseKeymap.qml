@@ -35,6 +35,7 @@ Item {
             "r2": "T_P5_R2Alt_2.png",
             "options": "T_P5_OptionsAlt_2.png",
             "share": "T_P5_ShareAlt_2.png",
+            "stick": "T_P5_L_2DAlt_2.png",
             "touchpad": "T_P5_Touch_PadAlt_2.png"
         }
         const found = file[name]

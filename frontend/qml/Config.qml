@@ -6,13 +6,14 @@ QtObject {
     readonly property int gridFont: 10
     readonly property string font: "Geist Mono"
     readonly property int fontSize: 14
-    readonly property bool devGrid: true
+    readonly property bool devMode: true
 
     
     readonly property color colorBackground: "#090909"
     readonly property color colorSurface: "#242424"
-    readonly property color colorInactive: "#DBDBDB"
+    readonly property color colorInactive: "#636363"
     readonly property color colorActive: "#FFE54F"
+    readonly property color colorPrimary: "#FFFFFF"
     
     readonly property int iconSize: 42
     readonly property int padding: 3
@@ -21,6 +22,7 @@ QtObject {
     readonly property int border: 4
     readonly property real blur: 1
     readonly property real cardBlur: 1
+    readonly property int letterHold: 750
     readonly property int animationDuration: 400
     readonly property int animationDelay: 500
 }

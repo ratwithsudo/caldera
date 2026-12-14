@@ -36,6 +36,8 @@ set(CALDERA_QML
     frontend/qml/modal/SearchGame.qml
     frontend/qml/modal/SetupGame.qml
     frontend/qml/keymaps/DualSenseKeymap.qml
+    frontend/qml/keymaps/t9keypad/T9Keypad.qml
+    frontend/qml/keymaps/t9keypad/T9KeyPrime.qml
 )
 
 foreach(qml ${CALDERA_QML})
@@ -86,6 +88,9 @@ qt_add_executable(caldera
 )
 
 target_include_directories(caldera PRIVATE backend frontend/bindings)
+target_compile_definitions(caldera PRIVATE
+    CALDERA_QML_SOURCE_DIR="${CMAKE_SOURCE_DIR}/frontend/qml"
+)
 
 qt_add_qml_module(caldera
     URI Caldera

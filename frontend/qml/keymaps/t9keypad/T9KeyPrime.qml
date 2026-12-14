@@ -1,0 +1,54 @@
+import QtQuick
+
+Item {
+    id: root
+
+    property string digit: ""
+    property string letters: ""
+    property bool highlighted: false
+    property int cell: Config.gridSize
+    property int gap: 1
+    property int fontSize: Config.fontSize
+
+    readonly property int keySize: 2 * cell + gap
+
+    implicitWidth: keySize
+    implicitHeight: keySize
+    width: implicitWidth
+    height: implicitHeight
+
+    readonly property color ink: highlighted ? Config.colorActive : Config.colorPrimary
+
+    Rectangle {
+        anchors.fill: parent
+        color: Config.colorBackground
+        border.width: 2
+        border.color: root.ink
+
+        Column {
+            anchors.centerIn: parent
+            spacing: Config.padding
+            width: parent.width - (2 + Config.padding) * 2
+
+            Text {
+                width: parent.width
+                text: root.digit
+                color: root.ink
+                horizontalAlignment: Text.AlignHCenter
+                font.family: Config.font
+                font.pixelSize: root.fontSize * 2
+                font.bold: true
+            }
+
+            Text {
+                width: parent.width
+                text: root.letters
+                color: root.ink
+                horizontalAlignment: Text.AlignHCenter
+                font.family: Config.font
+                font.pixelSize: root.fontSize
+                font.bold: false
+            }
+        }
+    }
+}

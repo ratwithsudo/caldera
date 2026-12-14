@@ -155,13 +155,13 @@ Window {
         id: devGrid
         anchors.fill: parent
         anchors.margins: Config.margin
-        visible: Config.devGrid
+        visible: Config.devMode
         z: 0
     }
 
     LibraryCard {
         id: radialCard
-        parent: root
+        parent: root.contentItem
         edge: "left"
         revealed: root.inLibrary
         z: 0
@@ -293,7 +293,7 @@ Window {
 
     LibraryCard {
         id: configCard
-        parent: root
+        parent: root.contentItem
         edge: "right"
         revealed: root.page === "gameConfig"
         readonly property int span: 12 * devGrid.cell + 11 * devGrid.gap
@@ -513,6 +513,10 @@ Window {
     Connections {
         target: controller
         function onSquare() {
+            if (root.page === "search") {
+                search.face("square")
+                return
+            }
             if (root.page === "setup") {
                 setup.pickFile()
                 return
@@ -525,6 +529,10 @@ Window {
                 browse.square()
         }
         function onCircle() {
+            if (root.page === "search") {
+                search.face("circle")
+                return
+            }
             if (root.page === "setup") {
                 if (setup.editing) {
                     setup.stopEdit()
@@ -558,6 +566,10 @@ Window {
                 browse.circleHeld()
         }
         function onTriangle() {
+            if (root.page === "search") {
+                search.face("triangle")
+                return
+            }
             if (root.page === "setup") {
                 setup.beginEdit()
                 return
@@ -590,11 +602,7 @@ Window {
                 return
             }
             if (root.page === "search") {
-                if (igdb.count < 1)
-                    return
-                search.hold()
-                setup.open(igdb.title(igdb.focusedIndex), igdb.gameId(igdb.focusedIndex))
-                root.push("setup")
+                search.face("cross")
                 return
             }
             if (root.inLibrary)

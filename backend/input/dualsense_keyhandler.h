@@ -15,7 +15,8 @@ enum caldera_dualsense_key {
     CALDERA_DS_CROSS,
     CALDERA_DS_CIRCLE,
     CALDERA_DS_L1,
-    CALDERA_DS_R1
+    CALDERA_DS_R1,
+    CALDERA_DS_CREATE
 };
 
 struct caldera_dualsense;
@@ -26,6 +27,8 @@ int caldera_dualsense_fd(const struct caldera_dualsense *pad);
 int caldera_dualsense_pump(struct caldera_dualsense *pad, void (*on_key)(int key, void *user), void *user);
 /* Circle is also reported on press and release so a hold can be timed. */
 void caldera_dualsense_watch_circle(struct caldera_dualsense *pad, void (*on_circle)(int down, void *user), void *user);
+/* Left stick, raw joystick units. Negative x is left, negative y is up. */
+void caldera_dualsense_watch_stick(struct caldera_dualsense *pad, void (*on_stick)(int x, int y, void *user), void *user);
 
 #ifdef __cplusplus
 }
