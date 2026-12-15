@@ -9,6 +9,7 @@ Item {
     property int cell: Config.gridSize
     property int gap: 1
     property int fontSize: Config.fontSize
+    property bool inList: false
 
     readonly property int keySize: 2 * cell + gap
 
@@ -17,11 +18,15 @@ Item {
     width: implicitWidth
     height: implicitHeight
 
-    readonly property color ink: highlighted ? Config.colorActive : Config.colorPrimary
+    readonly property color ink: {
+        if (inList)
+            return highlighted ? Config.colorActive : Config.colorBackground
+        return highlighted ? Config.colorActive : Config.colorPrimary
+    }
 
     Rectangle {
         anchors.fill: parent
-        color: Config.colorBackground
+        color: root.inList && !root.highlighted ? Config.colorActive : Config.colorBackground
         border.width: 2
         border.color: root.ink
 
@@ -36,7 +41,7 @@ Item {
                 color: root.ink
                 horizontalAlignment: Text.AlignHCenter
                 font.family: Config.font
-                font.pixelSize: root.fontSize * 2
+                font.pixelSize: root.fontSize
                 font.bold: true
             }
 

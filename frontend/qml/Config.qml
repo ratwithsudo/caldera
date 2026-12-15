@@ -10,15 +10,19 @@ QtObject {
 
     
     readonly property color colorBackground: "#090909"
-    readonly property color colorSurface: "#242424"
+    readonly property color colorSurface: "#0d0d0d"
     readonly property color colorInactive: "#636363"
     readonly property color colorActive: "#FFE54F"
     readonly property color colorPrimary: "#FFFFFF"
     
     readonly property int iconSize: 42
+    readonly property int gap: 1
+    readonly property int cardEdge: Math.round(gridSize / 3)
+    readonly property int blockPadding: 8
     readonly property int padding: 3
-    readonly property int componentMargin: 8
     readonly property int margin: 10
+    readonly property int keypadWidth: 8 * gridSize + 5 * gap
+    readonly property int listWidth: keypadWidth + gap
     readonly property int border: 4
     readonly property real blur: 1
     readonly property real cardBlur: 1

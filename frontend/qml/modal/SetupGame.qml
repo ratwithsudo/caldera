@@ -11,7 +11,7 @@ Item {
     readonly property int rows: 11
     readonly property int panelWidth: columns * cell + (columns - 1) * gap
     readonly property int panelHeight: rows * cell + (rows - 1) * gap
-    readonly property int panelPad: cell + gap
+    readonly property int panelPad: Config.cardEdge
     readonly property int centerBandWidth: 4 * cell + 3 * gap
     readonly property int centerBandX: (panelWidth - centerBandWidth) / 2
     readonly property int innerWidth: panelWidth - panelPad * 2
@@ -33,6 +33,20 @@ Item {
     property int focusedIndex: 0
     property int protonIndex: 0
     property bool editing: false
+    property var textFace: function() {}
+    property var textEdit: function() {}
+    property var textCircle: function() {}
+
+    function pressFace(face) {
+        if (face === "circle")
+            textCircle()
+        else
+            textFace(face)
+    }
+
+    function edit(action) {
+        textEdit(action)
+    }
 
     function columnFor(windowX) {
         var pitch = board.cell + board.gap
@@ -89,6 +103,16 @@ Item {
     function fieldAt(index) {
         return labels[index] || ""
     }
+
+    function textEntryAt(index) {
+        var field = fieldAt(index)
+        return field === "NAME" || field === "EXECUTABLE" || field === "ARGUMENTS" || field === "SETUP FILE" || field === "DIRECTORY"
+    }
+
+    readonly property int keypadHeight: 7 * cell + 6 * gap + Config.padding * 2
+    readonly property int rowFocusHeight: editing && textEntryAt(focusedIndex)
+                                          ? 4 * cell + keypadHeight
+                                          : 4 * cell + 3 * gap
 
     function valueFor(index) {
         proton.count
@@ -231,7 +255,7 @@ Item {
             id: results
             x: root.panelPad
             y: header.y + header.height + root.gap
-            width: root.innerWidth
+            width: Config.listWidth
             height: panel.height - y - root.panelPad
             clip: true
 
@@ -243,8 +267,10 @@ Item {
                     required property int index
                     readonly property bool focused: index === root.focusedIndex
                     readonly property string field: root.fieldAt(index)
+                    readonly property bool textEntry: field === "NAME" || field === "EXECUTABLE" || field === "ARGUMENTS" || field === "SETUP FILE" || field === "DIRECTORY"
+                    z: focused ? 1 : 0
                     readonly property int pitch: root.cell + root.gap
-                    readonly property int focusHeight: 4 * root.cell + 3 * root.gap
+                    readonly property int focusHeight: root.rowFocusHeight
                     width: results.width
                     height: focused ? focusHeight : root.cell
                     y: {
@@ -270,8 +296,8 @@ Item {
                     Text {
                         visible: !row.focused
                         anchors.fill: parent
-                        anchors.leftMargin: root.cell + root.gap
-                        anchors.rightMargin: Config.padding
+                        anchors.leftMargin: Config.blockPadding
+                        anchors.rightMargin: Config.blockPadding
                         text: root.labels[row.index]
                         color: "white"
                         verticalAlignment: Text.AlignVCenter
@@ -282,15 +308,23 @@ Item {
                         font.capitalization: Font.AllUppercase
                     }
 
+                    FontMetrics {
+                        id: fieldMetrics
+                        font.family: Config.font
+                        font.pixelSize: Config.fontSize
+                    }
+
                     Column {
+                        id: detail
                         visible: row.focused
-                        width: parent.width - (root.cell + root.gap) - Config.padding
-                        x: root.cell + root.gap
-                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width
+                        x: 0
+                        y: root.editing && row.textEntry ? Config.blockPadding : Math.round((parent.height - height) / 2)
                         spacing: Config.margin
 
                         Text {
-                            width: parent.width
+                            x: Config.blockPadding
+                            width: parent.width - Config.blockPadding * 2
                             text: root.labels[row.index]
                             color: "black"
                             wrapMode: Text.Wrap
@@ -303,7 +337,8 @@ Item {
                         }
 
                         Text {
-                            width: parent.width
+                            x: Config.blockPadding
+                            width: parent.width - Config.blockPadding * 2
                             visible: !root.editing && text.length > 0
                             text: root.valueFor(row.index)
                             color: "black"
@@ -315,40 +350,42 @@ Item {
                             font.capitalization: Font.AllUppercase
                         }
 
-                        TextInput {
-                            id: valueField
+                        T9KeypadBelow {
+                            id: editor
                             width: parent.width
-                            visible: root.editing
+                            visible: root.editing && row.focused && row.textEntry
+                            textWidth: width
+                            textHeight: Math.max(1, Math.ceil(fieldMetrics.height))
                             color: "black"
-                            clip: true
-                            font.family: Config.font
-                            font.pixelSize: Config.fontSize
-                            font.capitalization: Font.AllUppercase
+                            background: "transparent"
+                            capitalization: Font.AllUppercase
+                            fontSize: Config.fontSize
+                            cell: root.cell
+                            gap: root.gap
+                            listening: visible
                             onVisibleChanged: {
-                                if (visible) {
-                                    text = root.valueFor(row.index)
-                                    forceActiveFocus()
-                                }
+                                if (!visible)
+                                    return
+                                text = root.valueFor(row.index)
+                                focusField()
+                                root.textFace = function(face) { editor.pressFace(face) }
+                                root.textEdit = function(action) { editor.edit(action) }
+                                root.textCircle = function() { editor.takeCircle() }
                             }
                             onTextChanged: {
                                 if (visible)
                                     root.setValue(row.index, text)
                             }
-                            Keys.onDownPressed: function (event) {
-                                root.moveFocus(1)
-                                event.accepted = true
-                            }
-                            Keys.onUpPressed: function (event) {
-                                root.moveFocus(-1)
-                                event.accepted = true
-                            }
+                            onDismissed: root.stopEdit()
+                            onUpPressed: root.moveFocus(-1)
+                            onDownPressed: root.moveFocus(1)
                         }
 
                         Row {
                             spacing: Config.margin
 
                             DualSenseKeymap {
-                                visible: row.field === "NAME" || row.field === "EXECUTABLE" || row.field === "ARGUMENTS" || row.field === "SETUP FILE" || row.field === "DIRECTORY"
+                                visible: !root.editing && row.textEntry
                                 input: "triangle"
                                 label: "INPUT TEXT"
                                 color: "black"
@@ -356,7 +393,7 @@ Item {
                                 gap: root.gap
                             }
                             DualSenseKeymap {
-                                visible: row.field === "EXECUTABLE" || row.field === "SETUP FILE" || row.field === "DIRECTORY"
+                                visible: !root.editing && (row.field === "EXECUTABLE" || row.field === "SETUP FILE" || row.field === "DIRECTORY")
                                 input: "square"
                                 label: row.field === "DIRECTORY" ? "FOLDER" : "FILE"
                                 color: "black"

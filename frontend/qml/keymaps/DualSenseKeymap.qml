@@ -10,12 +10,34 @@ Item {
     property int iconSize: Math.round(labelSize * Config.iconSize / Config.fontSize)
     property int cell: Config.gridSize
     property int gap: 1
+    property int maxCells: 0
+    property bool wrap: false
+    property bool center: false
 
-    readonly property int contentWidth: iconSize + Config.padding + keyLabel.implicitWidth
-    readonly property int spanCells: Math.max(1, Math.ceil((contentWidth + gap) / (cell + gap)))
+    readonly property bool wrapping: wrap && maxCells > 0
+    readonly property bool cellBound: wrapping || maxCells > 0
+    readonly property int sidePad: cellBound ? 0 : Config.cardEdge
+    readonly property int labelRoom: Math.max(0, width - iconSize - Config.padding - sidePad * 2)
+    readonly property int naturalLabel: Math.ceil(labelMetrics.advanceWidth(label))
+    readonly property int shownLabel: wrapping || (maxCells > 0 && fittedCells > maxCells)
+                                      ? Math.min(naturalLabel, labelRoom)
+                                      : naturalLabel
+    readonly property int usedWidth: iconSize + Config.padding + shownLabel
+    readonly property int contentX: center ? Math.max(0, Math.round((width - usedWidth) / 2)) : sidePad
+    readonly property int contentWidth: iconSize + Config.padding + naturalLabel
 
-    implicitWidth: spanCells * cell + (spanCells - 1) * gap
-    implicitHeight: Math.max(iconSize, keyLabel.implicitHeight)
+    FontMetrics {
+        id: labelMetrics
+        font.family: Config.font
+        font.pixelSize: root.labelSize
+    }
+    readonly property int fittedCells: Math.max(1, Math.ceil((contentWidth + gap) / (cell + gap)))
+    readonly property int spanCells: wrapping ? maxCells : (maxCells > 0 ? Math.min(maxCells, fittedCells) : fittedCells)
+
+    implicitWidth: cellBound
+                   ? spanCells * cell + (spanCells - 1) * gap
+                   : contentWidth + Config.cardEdge * 2
+    implicitHeight: Math.max(iconSize, wrapping ? keyLabel.height : keyLabel.implicitHeight)
     width: implicitWidth
     height: implicitHeight
 
@@ -29,6 +51,7 @@ Item {
             "down": "T_P5_Dpad_DownAlt_2.png",
             "left": "T_P5_Dpad_LeftAlt_2.png",
             "right": "T_P5_Dpad_RightAlt_2.png",
+            "dpad": "T_P5_DpadAlt_2.png",
             "l1": "T_P5_L1Alt_2.png",
             "r1": "T_P5_R1Alt_2.png",
             "l2": "T_P5_L2Alt_2.png",
@@ -44,6 +67,8 @@ Item {
 
     Image {
         id: keyIcon
+        x: root.contentX
+        y: root.wrapping ? (parent.height - height) / 2 : 0
         width: root.iconSize
         height: root.iconSize
         source: root.iconFor(root.input)
@@ -53,13 +78,19 @@ Item {
 
     Text {
         id: keyLabel
-        anchors.left: keyIcon.right
-        anchors.leftMargin: Config.padding
+        x: root.contentX + root.iconSize + Config.padding
         anchors.verticalCenter: keyIcon.verticalCenter
         text: root.label
         color: root.color
         font.family: Config.font
         font.pixelSize: root.labelSize
         font.bold: false
+        wrapMode: root.wrapping ? Text.WordWrap : Text.NoWrap
+        horizontalAlignment: root.center && root.wrapping ? Text.AlignHCenter : Text.AlignLeft
+        maximumLineCount: root.wrapping ? 2 : 1
+        elide: root.wrapping || (root.maxCells > 0 && root.fittedCells > root.maxCells) ? Text.ElideRight : Text.ElideNone
+        width: root.wrapping || (root.maxCells > 0 && root.fittedCells > root.maxCells)
+               ? root.shownLabel
+               : implicitWidth
     }
 }

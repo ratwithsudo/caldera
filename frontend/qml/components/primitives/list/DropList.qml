@@ -39,7 +39,7 @@ Item {
 
         Item {
             anchors.fill: parent
-            anchors.margins: Config.componentMargin
+            anchors.margins: Config.blockPadding
 
             Column {
                 anchors.left: parent.left
@@ -113,8 +113,8 @@ Item {
 
                 Text {
                     anchors.fill: parent
-                    anchors.leftMargin: Config.componentMargin
-                    anchors.rightMargin: Config.componentMargin
+                    anchors.leftMargin: Config.blockPadding
+                    anchors.rightMargin: Config.blockPadding
                     text: root.options[parent.optionIndex]
                     color: parent.chosen ? "black" : "white"
                     verticalAlignment: Text.AlignVCenter

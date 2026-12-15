@@ -10,7 +10,7 @@ Item {
     readonly property int rows: Math.min(19, igdb.count === 0 ? 4 : 7 + igdb.count)
     readonly property int panelWidth: columns * cell + (columns - 1) * gap
     readonly property int panelHeight: rows * cell + (rows - 1) * gap
-    readonly property int panelPad: cell + gap
+    readonly property int panelPad: Config.cardEdge
     readonly property int centerBandWidth: 4 * cell + 3 * gap
     readonly property int centerBandX: (panelWidth - centerBandWidth) / 2
     readonly property int innerWidth: panelWidth - panelPad * 2
@@ -60,6 +60,10 @@ Item {
 
     function face(button) {
         searchBox.pressFace(button)
+    }
+
+    function edit(action) {
+        searchBox.edit(action)
     }
 
     function toggleHints() {
@@ -126,7 +130,7 @@ Item {
             id: results
             x: root.panelPad
             y: searchBox.textY + searchBox.textHeight + root.gap
-            width: root.innerWidth
+            width: Config.listWidth
             height: panel.height - y - root.panelPad
             clip: true
 

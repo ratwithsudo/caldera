@@ -1,5 +1,5 @@
 #include "GameSearch.h"
-#include "Gamepad.h"
+#include "InputControls.h"
 #include "GridModel.h"
 #include "LibraryModel.h"
 #include "ProtonVersions.h"
@@ -135,7 +135,7 @@ int main(int argc, char *argv[]) {
     }
 
     GridModel grid;
-    Gamepad controller;
+    InputControls controller;
     LibraryModel steam;
     GameSearch igdb;
     ProtonVersions proton;

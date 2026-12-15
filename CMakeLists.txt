@@ -6,9 +6,11 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Quick QuickDialogs2)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Quick QuickControls2 QuickDialogs2)
 find_package(Threads REQUIRED)
 find_package(SQLite3 REQUIRED)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
 
 qt_standard_project_setup(REQUIRES 6.5)
 qt_policy(SET QTP0004 NEW)
@@ -36,7 +38,10 @@ set(CALDERA_QML
     frontend/qml/modal/SearchGame.qml
     frontend/qml/modal/SetupGame.qml
     frontend/qml/keymaps/DualSenseKeymap.qml
+    frontend/qml/keymaps/t9keypad/T9Input.qml
+    frontend/qml/keymaps/t9keypad/T9Pad.qml
     frontend/qml/keymaps/t9keypad/T9Keypad.qml
+    frontend/qml/keymaps/t9keypad/T9KeypadBelow.qml
     frontend/qml/keymaps/t9keypad/T9KeyPrime.qml
 )
 
@@ -74,7 +79,7 @@ endforeach()
 qt_add_executable(caldera
     frontend/main.cpp
     frontend/bindings/GridModel.cpp
-    frontend/bindings/Gamepad.cpp
+    inputcontrols/InputControls.cpp
     frontend/bindings/LibraryModel.cpp
     frontend/bindings/GameSearch.cpp
     frontend/bindings/ProtonVersions.cpp
@@ -84,10 +89,9 @@ qt_add_executable(caldera
     backend/sources/igdb/igdb_read.c
     backend/sources/manual_add.c
     backend/sources/launch.c
-    backend/input/dualsense_keyhandler.c
 )
 
-target_include_directories(caldera PRIVATE backend frontend/bindings)
+target_include_directories(caldera PRIVATE backend frontend/bindings inputcontrols)
 target_compile_definitions(caldera PRIVATE
     CALDERA_QML_SOURCE_DIR="${CMAKE_SOURCE_DIR}/frontend/qml"
 )
@@ -108,7 +112,7 @@ qt_add_resources(caldera fonts
         ${CALDERA_P5_ALT2}
 )
 
-target_link_libraries(caldera PRIVATE Qt6::Quick Qt6::QuickDialogs2 SQLite3::SQLite3 Threads::Threads)
+target_link_libraries(caldera PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::QuickDialogs2 SQLite3::SQLite3 Threads::Threads PkgConfig::SDL2)
 
 add_executable(grid_test
     backend/grid.c

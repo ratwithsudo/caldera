@@ -31,6 +31,7 @@ Item {
 
             width: root.width
             y: root.rowY(index)
+            z: index === root.currentIndex ? 1 : 0
             height: index === root.currentIndex ? root.focusHeight : root.cell
 
             Rectangle {

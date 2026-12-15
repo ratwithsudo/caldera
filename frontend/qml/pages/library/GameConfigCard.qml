@@ -1,16 +1,15 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Dialogs
 
-Item {
+Pane {
     id: root
 
     required property int gameIndex
     required property int cell
     required property int gap
-    property int contentY: 0
-    property int contentWidth: width
-    property int contentHeight: height
     property bool shown: true
+    padding: 0
 
     property bool changing: false
     property bool pickingExe: false
@@ -18,6 +17,21 @@ Item {
     property bool editingText: false
     property bool dropOpen: false
     readonly property bool itemChanging: changing || editingPath || editingText || dropOpen
+    readonly property bool typing: editingPath || editingText
+    property var textFace: function() {}
+    property var textEdit: function() {}
+    property var textCircle: function() {}
+
+    function pressFace(face) {
+        if (face === "circle")
+            textCircle()
+        else
+            textFace(face)
+    }
+
+    function edit(action) {
+        textEdit(action)
+    }
     property int dropIndex: 0
     property int pageIndex: 0
     readonly property var pageNames: ["APPEARANCE", "CONFIG"]
@@ -33,12 +47,13 @@ Item {
     readonly property int imageIndex: itemIndex === 0 ? backgroundFocus : itemIndex === 1 ? posterFocus : logoFocus
     readonly property var itemNames: ["BACKGROUND IMAGE", "POSTER", "LOGO"]
 
-    readonly property int panelPad: cell + gap
     readonly property int headerHeight: cell
-    readonly property int listY: 3 * (cell + gap)
+    readonly property int listY: 2 * (cell + gap)
     readonly property int rowPitch: cell + gap
     readonly property int rowFocusHeight: 6 * cell + 5 * gap
     readonly property int pathRowHeight: 3 * cell + 2 * gap
+    readonly property int keypadHeight: 7 * cell + 6 * gap + Config.padding * 2
+    readonly property int editRowHeight: pathRowHeight + cell + keypadHeight
     readonly property int menuWindow: 5
     readonly property var protonList: {
         var names = []
@@ -114,10 +129,10 @@ Item {
         return normalBefore * rowPitch + focusedBefore * (rowFocusHeight + gap)
     }
 
-    readonly property real focusCenterX: width / 2
+    readonly property real focusCenterX: leftPadding + availableWidth / 2
     readonly property real focusCenterY: pageIndex === 0
-                                         ? contentY + listY + rowY(itemIndex) + rowFocusHeight / 2
-                                         : contentY + listY
+                                         ? topPadding + listY + rowY(itemIndex) + rowFocusHeight / 2
+                                         : topPadding + listY
 
     function resetModes() {
         changing = false
@@ -338,35 +353,36 @@ Item {
         }
     }
 
-    Rectangle {
-        enabled: false
-        visible: root.shown
-        x: -4 * (root.cell + root.gap)
-        y: 0
-        width: 4 * (root.cell + root.gap)
-        height: parent.height
-        gradient: Gradient {
-            orientation: Gradient.Horizontal
-            GradientStop { position: 0.0; color: "#00000000" }
-            GradientStop { position: 0.5; color: "#1A000000" }
-            GradientStop { position: 1.0; color: "#40000000" }
+    background: Item {
+        Rectangle {
+            anchors.fill: parent
+            color: "black"
         }
-    }
 
-    Rectangle {
-        anchors.fill: parent
-        color: "black"
+        Rectangle {
+            enabled: false
+            visible: root.shown
+            x: -4 * (root.cell + root.gap)
+            y: 0
+            width: 4 * (root.cell + root.gap)
+            height: parent.height
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0.0; color: "#00000000" }
+                GradientStop { position: 0.5; color: "#1A000000" }
+                GradientStop { position: 1.0; color: "#40000000" }
+            }
+        }
     }
 
     Item {
         x: 0
-        y: root.contentY + root.panelPad
+        y: 0
         width: parent.width
         height: root.headerHeight
 
         DualSenseKeymap {
             anchors.left: parent.left
-            anchors.leftMargin: root.panelPad
             anchors.verticalCenter: parent.verticalCenter
             input: "l1"
             color: "white"
@@ -375,7 +391,8 @@ Item {
         }
 
         Row {
-            anchors.centerIn: parent
+            x: (Config.listWidth - width) / 2
+            anchors.verticalCenter: parent.verticalCenter
             spacing: root.cell
 
             Repeater {
@@ -397,9 +414,7 @@ Item {
 
         DualSenseKeymap {
             anchors.right: parent.right
-            anchors.rightMargin: root.panelPad
             anchors.verticalCenter: parent.verticalCenter
-            width: iconSize
             input: "r1"
             color: "white"
             cell: root.cell
@@ -448,7 +463,7 @@ Item {
             Item {
                 visible: focused
                 anchors.fill: parent
-                anchors.margins: Config.componentMargin
+                anchors.margins: Config.blockPadding
 
                 Text {
                     id: label
@@ -493,9 +508,9 @@ Item {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: label.bottom
-                    anchors.topMargin: Config.componentMargin
+                    anchors.topMargin: Config.blockPadding
                     anchors.bottom: parent.bottom
-                    anchors.bottomMargin: Math.max(caption.implicitHeight, changePrompt.height) + Config.componentMargin
+                    anchors.bottomMargin: Math.max(caption.implicitHeight, changePrompt.height) + Config.blockPadding
                     clip: true
 
                     Image {
@@ -572,10 +587,10 @@ Item {
     List {
         id: rows
         visible: root.pageIndex === 0
-        x: root.panelPad
-        y: root.contentY + root.listY
-        width: root.contentWidth - root.panelPad * 2
-        height: root.contentHeight - root.listY - root.panelPad
+        x: 0
+        y: root.listY
+        width: Config.listWidth
+        height: parent.height - root.listY
         clip: true
         count: root.itemCount
         currentIndex: root.itemIndex
@@ -607,6 +622,7 @@ Item {
             }
 
             PathList {
+                id: pathEditor
                 visible: focused && index === 1
                 anchors.fill: parent
                 label: root.configFields[index]
@@ -614,10 +630,18 @@ Item {
                 editing: root.editingPath && index === 1
                 cell: root.cell
                 gap: root.gap
+                onEditingChanged: {
+                    if (!editing)
+                        return
+                    root.textFace = function(face) { pathEditor.pressFace(face) }
+                    root.textEdit = function(action) { pathEditor.edit(action) }
+                    root.textCircle = function() { pathEditor.takeCircle() }
+                }
                 onEditFinished: function (text) {
                     if (index === 1)
                         steam.setGameText(root.gameIndex, "executable", text)
                 }
+                onDismissed: root.editingPath = false
             }
 
             DropList {
@@ -634,6 +658,7 @@ Item {
             }
 
             TextList {
+                id: textEditor
                 visible: focused && (index === 0 || index === 3)
                 anchors.fill: parent
                 label: root.configFields[index]
@@ -641,33 +666,41 @@ Item {
                 editing: root.editingText && index === root.configIndex
                 cell: root.cell
                 gap: root.gap
+                onEditingChanged: {
+                    if (!editing)
+                        return
+                    root.textFace = function(face) { textEditor.pressFace(face) }
+                    root.textEdit = function(action) { textEditor.edit(action) }
+                    root.textCircle = function() { textEditor.takeCircle() }
+                }
                 onEditFinished: function (text) {
                     if (index === 0 || index === 3)
                         steam.setGameText(root.gameIndex, root.textColumn(index), text)
                 }
+                onDismissed: root.editingText = false
             }
         }
     }
 
     List {
         visible: root.pageIndex === 1
-        x: root.panelPad
-        y: root.contentY + root.listY
-        width: root.contentWidth - root.panelPad * 2
-        height: root.contentHeight - root.listY - root.panelPad
+        x: 0
+        y: root.listY
+        width: Config.listWidth
+        height: parent.height - root.listY
         clip: true
         count: root.configFields.length
         currentIndex: root.configIndex
         cell: root.cell
         gap: root.gap
-        focusHeight: root.configIndex === 2 ? root.dropRowHeight : root.pathRowHeight
+        focusHeight: root.configIndex === 2 ? root.dropRowHeight : (root.typing ? root.editRowHeight : root.pathRowHeight)
         delegate: configRow
     }
 
     DualSenseKeymap {
         z: 2
-        x: root.contentWidth - root.panelPad - width
-        y: root.contentY + root.contentHeight - root.cell + (root.cell - height) / 2
+        x: 0
+        y: parent.height - root.cell + (root.cell - height) / 2
         input: "circle"
         label: "SAVE & EXIT CONFIG"
         color: "white"

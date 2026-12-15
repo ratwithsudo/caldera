@@ -14,6 +14,8 @@ Window {
     property int progressTick: 0
     property var stack: ["libraryList"]
     readonly property string page: stack[stack.length - 1]
+    readonly property int outOfBoundsEdgeX: Math.round(gridBox.x)
+    readonly property int outOfBoundsEdgeY: Math.round(gridBox.y)
     readonly property bool onFront: page === "gameFront" || page === "gameConfig"
     readonly property bool inLibrary: page === "libraryList" || onFront
 
@@ -180,7 +182,7 @@ Window {
         anchors.left: parent.left
         anchors.top: parent.top
         anchors.bottom: parent.bottom
-        width: parent.width - (root.page === "gameConfig" ? configCard.span : 0)
+        width: root.page === "gameConfig" ? Math.max(0, configCard.homeX - gridBox.x) : parent.width
         z: 1
 
         Behavior on width {
@@ -296,10 +298,10 @@ Window {
         parent: root.contentItem
         edge: "right"
         revealed: root.page === "gameConfig"
-        readonly property int span: 12 * devGrid.cell + 11 * devGrid.gap
-        homeX: gridBox.x + gridBox.width - span
+        readonly property int span: root.outOfBoundsEdgeX + Config.listWidth + Config.cardEdge
+        homeX: parent.width - span
         homeY: 0
-        width: root.width - homeX
+        width: span
         height: root.height
         zOrder: 3
         GameConfigCard {
@@ -308,9 +310,10 @@ Window {
             gameIndex: browse.focusedIndex
             cell: devGrid.cell
             gap: devGrid.gap
-            contentY: gridBox.y
-            contentWidth: configCard.span
-            contentHeight: gridBox.height
+            leftPadding: root.outOfBoundsEdgeX
+            topPadding: root.outOfBoundsEdgeY
+            bottomPadding: root.outOfBoundsEdgeY
+            rightPadding: Config.cardEdge
             shown: configCard.revealed
         }
     }
@@ -320,8 +323,8 @@ Window {
         parent: gridBox
         y: browse.promptY
         height: devGrid.cell
-        width: Math.max(stackPrompt.width, cyclePrompt.width + devGrid.gap + frontPrompt.width) + devGrid.cell + devGrid.gap
-        readonly property int listSpan: browse.listX + browse.cardWidth + devGrid.gap
+        width: Math.max(stackPrompt.width, cyclePrompt.width + Config.gap + frontPrompt.width)
+        readonly property int listSpan: browse.listX + browse.cardWidth + Config.gap
         x: root.page === "libraryList" ? listSpan : 0
         z: 2
 
@@ -348,7 +351,7 @@ Window {
         LibraryCard {
             edge: "left"
             revealed: root.page === "libraryList"
-            homeX: devGrid.cell + devGrid.gap
+            homeX: 0
             homeY: (leftPromptBlock.height - cyclePrompt.height) / 2
             width: cyclePrompt.width
             height: cyclePrompt.height
@@ -365,7 +368,7 @@ Window {
         LibraryCard {
             edge: "left"
             revealed: root.page === "libraryList"
-            homeX: devGrid.cell + devGrid.gap + cyclePrompt.width + devGrid.gap
+            homeX: cyclePrompt.width + Config.gap
             homeY: (leftPromptBlock.height - frontPrompt.height) / 2
             width: frontPrompt.width
             height: frontPrompt.height
@@ -382,7 +385,7 @@ Window {
         LibraryCard {
             edge: "left"
             revealed: root.page === "gameFront"
-            homeX: devGrid.cell + devGrid.gap
+            homeX: 0
             homeY: (leftPromptBlock.height - stackPrompt.height) / 2
             width: stackPrompt.width
             height: stackPrompt.height
@@ -402,11 +405,10 @@ Window {
         parent: gridBox
         edge: "right"
         revealed: root.inLibrary
-        readonly property int pad: devGrid.cell + devGrid.gap
         readonly property int promptWidth: Math.max(configurePrompt.width, exitPrompt.width, addPrompt.width)
         homeX: stage.width - width
         homeY: browse.promptY
-        width: promptWidth + pad
+        width: promptWidth
         height: devGrid.cell
         zOrder: 2
         clip: true
@@ -414,7 +416,7 @@ Window {
         LibraryCard {
             edge: "right"
             revealed: root.page === "gameFront" && browse.onGame
-            homeX: rightPromptBlock.width - width - rightPromptBlock.pad
+            homeX: rightPromptBlock.width - width
             homeY: (rightPromptBlock.height - configurePrompt.height) / 2
             width: configurePrompt.width
             height: configurePrompt.height
@@ -431,7 +433,7 @@ Window {
         LibraryCard {
             edge: "right"
             revealed: root.page === "gameConfig"
-            homeX: rightPromptBlock.width - width - rightPromptBlock.pad
+            homeX: rightPromptBlock.width - width
             homeY: (rightPromptBlock.height - exitPrompt.height) / 2
             width: exitPrompt.width
             height: exitPrompt.height
@@ -448,7 +450,7 @@ Window {
         LibraryCard {
             edge: "right"
             revealed: !browse.onGame
-            homeX: rightPromptBlock.width - width - rightPromptBlock.pad
+            homeX: rightPromptBlock.width - width
             homeY: (rightPromptBlock.height - addPrompt.height) / 2
             width: addPrompt.width
             height: addPrompt.height
@@ -518,10 +520,18 @@ Window {
                 return
             }
             if (root.page === "setup") {
+                if (setup.editing) {
+                    setup.pressFace("square")
+                    return
+                }
                 setup.pickFile()
                 return
             }
             if (root.page === "gameConfig") {
+                if (config.typing) {
+                    config.pressFace("square")
+                    return
+                }
                 config.pickExecutable()
                 return
             }
@@ -535,7 +545,7 @@ Window {
             }
             if (root.page === "setup") {
                 if (setup.editing) {
-                    setup.stopEdit()
+                    setup.pressFace("circle")
                     return
                 }
                 var unpacking = setup.mode === "unpack"
@@ -545,16 +555,12 @@ Window {
                 return
             }
             if (root.page === "gameConfig") {
+                if (config.typing) {
+                    config.pressFace("circle")
+                    return
+                }
                 if (config.cancelChange() || config.cancelDrop())
                     return
-                if (config.editingPath) {
-                    config.editingPath = false
-                    return
-                }
-                if (config.editingText) {
-                    config.editingText = false
-                    return
-                }
                 root.showFront()
                 return
             }
@@ -571,7 +577,15 @@ Window {
                 return
             }
             if (root.page === "setup") {
+                if (setup.editing) {
+                    setup.pressFace("triangle")
+                    return
+                }
                 setup.beginEdit()
+                return
+            }
+            if (root.page === "gameConfig" && config.typing) {
+                config.pressFace("triangle")
                 return
             }
             if (root.page === "gameConfig" && (config.pastePath() || config.dropOpen))
@@ -581,6 +595,10 @@ Window {
         }
         function onCross() {
             if (root.page === "setup") {
+                if (setup.editing) {
+                    setup.pressFace("cross")
+                    return
+                }
                 if (!setup.activate())
                     return
                 if (setup.mode === "unpack") {
@@ -596,6 +614,10 @@ Window {
                 return
             }
             if (root.page === "gameConfig") {
+                if (config.typing) {
+                    config.pressFace("cross")
+                    return
+                }
                 if (config.editPath() || config.editText() || config.changeDrop())
                     return
                 config.activate()
@@ -609,27 +631,52 @@ Window {
                 browse.cross()
         }
         function onDown() {
-            if (root.page === "setup")
-                setup.moveFocus(1)
-            else if (root.page === "search")
-                search.moveFocus(1)
-            else if (root.page === "gameConfig")
-                config.moveItem(1)
-            else if (root.page === "libraryList")
+            if (root.page === "setup") {
+                if (setup.editing)
+                    setup.edit("down")
+                else
+                    setup.moveFocus(1)
+            } else if (root.page === "search")
+                search.edit("down")
+            else if (root.page === "gameConfig") {
+                if (config.typing)
+                    config.edit("down")
+                else
+                    config.moveItem(1)
+            } else if (root.page === "libraryList")
                 browse.move(1)
         }
         function onUp() {
-            if (root.page === "setup")
-                setup.moveFocus(-1)
-            else if (root.page === "search")
-                search.moveFocus(-1)
-            else if (root.page === "gameConfig")
-                config.moveItem(-1)
-            else if (root.page === "libraryList")
+            if (root.page === "setup") {
+                if (setup.editing)
+                    setup.edit("up")
+                else
+                    setup.moveFocus(-1)
+            } else if (root.page === "search")
+                search.edit("up")
+            else if (root.page === "gameConfig") {
+                if (config.typing)
+                    config.edit("up")
+                else
+                    config.moveItem(-1)
+            } else if (root.page === "libraryList")
                 browse.move(-1)
         }
         function onLeft() {
+            if (root.page === "search") {
+                search.edit("left")
+                return
+            }
+            if (root.page === "setup") {
+                if (setup.editing)
+                    setup.edit("left")
+                return
+            }
             if (root.page === "gameConfig") {
+                if (config.typing) {
+                    config.edit("left")
+                    return
+                }
                 if (config.changing)
                     config.moveImage(-1)
                 else if (!config.itemChanging)
@@ -642,17 +689,53 @@ Window {
                 root.showFront()
         }
         function onL1() {
-            if (root.page === "gameConfig")
+            if (root.page === "gameConfig" && !config.typing)
                 config.cyclePage(-1)
         }
         function onR1() {
-            if (root.page === "gameConfig")
-                config.cyclePage(1)
+            if (root.page === "search") {
+                search.edit("backspace")
+                return
+            }
+            if (root.page === "setup" && setup.editing) {
+                setup.edit("backspace")
+                return
+            }
+            if (root.page === "gameConfig") {
+                if (config.typing)
+                    config.edit("backspace")
+                else
+                    config.cyclePage(1)
+            }
+        }
+        function onR2() {
+            if (root.page === "search") {
+                search.edit("paste")
+                return
+            }
+            if (root.page === "setup" && setup.editing) {
+                setup.edit("paste")
+                return
+            }
+            if (root.page === "gameConfig" && config.typing)
+                config.edit("paste")
         }
         function onRight() {
-            if (root.page === "gameConfig")
-                config.moveImage(1)
-            else if (root.page === "libraryList")
+            if (root.page === "search") {
+                search.edit("right")
+                return
+            }
+            if (root.page === "setup") {
+                if (setup.editing)
+                    setup.edit("right")
+                return
+            }
+            if (root.page === "gameConfig") {
+                if (config.typing)
+                    config.edit("right")
+                else
+                    config.moveImage(1)
+            } else if (root.page === "libraryList")
                 root.showFront()
             else if (root.page === "gameFront")
                 root.showConfig()
