@@ -104,7 +104,7 @@ qt_add_executable(caldera
 )
 
 if(NOT CALDERA_VERSION)
-    set(CALDERA_VERSION "0.1.0")
+    set(CALDERA_VERSION "0.0.1")
 endif()
 
 target_include_directories(caldera PRIVATE backend frontend/bindings inputcontrols)

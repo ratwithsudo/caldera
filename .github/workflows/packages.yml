@@ -59,7 +59,7 @@ jobs:
       - name: Build exe
         shell: bash
         run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCALDERA_VERSION=0.1.0
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCALDERA_VERSION=0.0.1
           cmake --build build --config Release
           mkdir -p dist
           exe=$(find build -name 'caldera.exe' | head -n 1)
