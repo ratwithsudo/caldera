@@ -1,9 +1,10 @@
 BUILD := build
+VERSION := 0.1.0
 
 .PHONY: all run test clean
 
 all:
-	cmake -S . -B $(BUILD) -G Ninja
+	cmake -S . -B $(BUILD) -G Ninja -DCALDERA_VERSION=$(VERSION)
 	cmake --build $(BUILD)
 
 run: all

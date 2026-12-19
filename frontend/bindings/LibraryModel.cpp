@@ -1,5 +1,6 @@
 #include "LibraryModel.h"
 
+#include "sources/igdb/igdb_read.h"
 #include "sources/launch.h"
 #include "sources/manual_add.h"
 #include "sources/steam/steam_read.h"
@@ -14,9 +15,13 @@
 #include <QImageReader>
 #include <QProcess>
 #include <QTextStream>
+#include <QTimer>
+
+#include <limits.h>
 
 #include <csignal>
 #include <cstdio>
+#include <thread>
 
 #include <sqlite3.h>
 
@@ -190,6 +195,8 @@ static void appendCanonical(QVector<QString> &out, const QString &directory, qin
 }
 
 LibraryModel::LibraryModel(QObject *parent) : QObject(parent) {
+    m_artTimer.setInterval(200);
+    connect(&m_artTimer, &QTimer::timeout, this, &LibraryModel::ingestArt);
     /* Clear a hide rule left behind by an interrupted unpack. */
     setInstallerWindowsHidden(false);
     if (caldera_steam_sync() != 0) {
@@ -301,6 +308,19 @@ void LibraryModel::reload() {
     emit libraryChanged();
 }
 
+void LibraryModel::prefetchArt(qint64 igdbId) {
+    if (igdbId <= 0) {
+        return;
+    }
+    std::thread([igdbId] {
+        caldera_igdb_prefetch_art(igdbId);
+    }).detach();
+}
+
+void LibraryModel::cancelArt() {
+    caldera_igdb_cancel_art();
+}
+
 int LibraryModel::addManual(const QString &name, const QString &executable, const QString &proton, const QString &arguments, qint64 igdbId) {
     long long appid = 0;
     const QByteArray nameUtf8 = name.trimmed().toUtf8();
@@ -310,16 +330,185 @@ int LibraryModel::addManual(const QString &name, const QString &executable, cons
     if (nameUtf8.isEmpty()) {
         return -1;
     }
+    if (igdbId > 0) {
+        caldera_igdb_commit_art();
+        prefetchArt(igdbId);
+    }
     if (caldera_manual_add(nameUtf8.constData(), executableUtf8.constData(), protonUtf8.constData(), argumentsUtf8.constData(), igdbId, &appid) != 0) {
         return -1;
     }
     reload();
+    int added = -1;
     for (int index = 0; index < m_games.size(); ++index) {
         if (m_games.at(index).appid == appid) {
-            return index;
+            added = index;
+            break;
         }
     }
-    return -1;
+    if (added >= 0 && igdbId > 0) {
+        m_artAppid = appid;
+        m_artIgdb = igdbId;
+        m_artPosterStamp = QDateTime();
+        m_artBannerStamp = QDateTime();
+        m_artLogoStamp = QDateTime();
+        ingestArt();
+        if (m_artAppid != 0) {
+            m_artTimer.start();
+        }
+    }
+    return added;
+}
+
+static void removeAppImages(qint64 appid) {
+    const QString imagesRoot = QFileInfo(QString::fromUtf8(caldera_library_db_path())).dir().absoluteFilePath(QStringLiteral("images"));
+    const QString app = QString::number(appid);
+    const QString folders[] = {
+        QStringLiteral("posters"),
+        QStringLiteral("banners"),
+        QStringLiteral("logo"),
+        QStringLiteral("studio"),
+    };
+    for (const QString &folder : folders) {
+        const QDir dir(imagesRoot + QLatin1Char('/') + folder);
+        const QStringList files = dir.entryList({app + QStringLiteral(".*")}, QDir::Files);
+        for (const QString &file : files) {
+            QFile::remove(dir.absoluteFilePath(file));
+        }
+    }
+    QDir(imagesRoot + QStringLiteral("/backgrounds/") + app).removeRecursively();
+    QDir(imagesRoot + QStringLiteral("/posters/choices/") + app).removeRecursively();
+    QDir(imagesRoot + QStringLiteral("/logo/choices/") + app).removeRecursively();
+}
+
+bool LibraryModel::removeGame(int index) {
+    const Entry *game = entry(index);
+    if (game == nullptr) {
+        return false;
+    }
+    const qint64 appid = game->appid;
+    if (running(index)) {
+        stop(index);
+    }
+    sqlite3 *db = nullptr;
+    const QByteArray dbUtf8 = QString::fromUtf8(caldera_library_db_path()).toUtf8();
+    if (sqlite3_open(dbUtf8.constData(), &db) != SQLITE_OK) {
+        sqlite3_close(db);
+        return false;
+    }
+    sqlite3_exec(db, "CREATE TABLE IF NOT EXISTS removed (appid INTEGER PRIMARY KEY)", nullptr, nullptr, nullptr);
+    sqlite3_stmt *hide = nullptr;
+    sqlite3_stmt *erase = nullptr;
+    bool ok = sqlite3_prepare_v2(db, "INSERT OR IGNORE INTO removed(appid) VALUES(?)", -1, &hide, nullptr) == SQLITE_OK
+        && sqlite3_prepare_v2(db, "DELETE FROM games WHERE appid=?", -1, &erase, nullptr) == SQLITE_OK;
+    if (ok) {
+        sqlite3_bind_int64(hide, 1, appid);
+        sqlite3_bind_int64(erase, 1, appid);
+        ok = sqlite3_step(hide) == SQLITE_DONE && sqlite3_step(erase) == SQLITE_DONE;
+    }
+    sqlite3_finalize(hide);
+    sqlite3_finalize(erase);
+    sqlite3_close(db);
+    if (!ok) {
+        return false;
+    }
+    if (m_artAppid == appid) {
+        m_artTimer.stop();
+        m_artAppid = 0;
+        m_artIgdb = 0;
+    }
+    m_pending.remove(appid);
+    removeAppImages(appid);
+    reload();
+    return true;
+}
+
+void LibraryModel::refreshImages(Entry &game) {
+    const QString dbPath = QString::fromUtf8(caldera_library_db_path());
+    const QString imagesRoot = QFileInfo(dbPath).dir().absoluteFilePath(QStringLiteral("images"));
+    const QString backgroundRoot = imagesRoot + QStringLiteral("/backgrounds");
+    const QString app = QString::number(game.appid);
+    game.backgrounds.clear();
+    game.posters.clear();
+    game.logos.clear();
+    appendDirectory(game.backgrounds, backgroundRoot + QLatin1Char('/') + app);
+    if (!game.banner.isEmpty() && QFileInfo::exists(game.banner) && !game.backgrounds.contains(game.banner)) {
+        game.backgrounds.append(game.banner);
+    }
+    appendCanonical(game.posters, imagesRoot + QStringLiteral("/posters"), game.appid);
+    appendDirectory(game.posters, imagesRoot + QStringLiteral("/posters/choices/") + app);
+    if (!game.poster.isEmpty() && QFileInfo::exists(game.poster) && !game.posters.contains(game.poster)) {
+        game.posters.append(game.poster);
+    }
+    appendCanonical(game.logos, imagesRoot + QStringLiteral("/logo"), game.appid);
+    appendDirectory(game.logos, imagesRoot + QStringLiteral("/logo/choices/") + app);
+    if (!game.logo.isEmpty() && QFileInfo::exists(game.logo) && !game.logos.contains(game.logo)) {
+        game.logos.append(game.logo);
+    }
+}
+
+void LibraryModel::ingestArt() {
+    if (m_artAppid == 0 || m_artIgdb <= 0) {
+        m_artTimer.stop();
+        return;
+    }
+    char poster[PATH_MAX];
+    char banner[PATH_MAX];
+    char logo[PATH_MAX];
+    caldera_manual_apply_art(m_artAppid, m_artIgdb, poster, sizeof poster, banner, sizeof banner, logo, sizeof logo);
+    int index = -1;
+    for (int i = 0; i < m_games.size(); ++i) {
+        if (m_games.at(i).appid == m_artAppid) {
+            index = i;
+            break;
+        }
+    }
+    if (index < 0) {
+        m_artTimer.stop();
+        m_artAppid = 0;
+        m_artIgdb = 0;
+        return;
+    }
+    Entry &game = m_games[index];
+    const int backgrounds = game.backgrounds.size();
+    const int posters = game.posters.size();
+    const int logos = game.logos.size();
+    const QString nextPoster = QString::fromUtf8(poster);
+    const QString nextBanner = QString::fromUtf8(banner);
+    QString nextLogo = QString::fromUtf8(logo);
+    if (!nextPoster.isEmpty()) {
+        const QDateTime stamp = QFileInfo(nextPoster).lastModified();
+        if (game.poster != nextPoster || stamp != m_artPosterStamp) {
+            game.poster = nextPoster;
+            m_artPosterStamp = stamp;
+            emit posterChanged(index);
+        }
+    }
+    if (!nextBanner.isEmpty()) {
+        const QDateTime stamp = QFileInfo(nextBanner).lastModified();
+        if (game.banner != nextBanner || stamp != m_artBannerStamp) {
+            game.banner = nextBanner;
+            m_artBannerStamp = stamp;
+            emit bannerChanged(index);
+        }
+    }
+    if (!nextLogo.isEmpty()) {
+        const QDateTime stamp = QFileInfo(nextLogo).lastModified();
+        if (game.logo != nextLogo || stamp != m_artLogoStamp) {
+            trimLogo(nextLogo);
+            game.logo = nextLogo;
+            m_artLogoStamp = QFileInfo(nextLogo).lastModified();
+            emit logoChanged(index);
+        }
+    }
+    refreshImages(game);
+    if (game.backgrounds.size() != backgrounds || game.posters.size() != posters || game.logos.size() != logos) {
+        emit imagesChanged();
+    }
+    if (!caldera_igdb_art_busy(m_artIgdb)) {
+        m_artTimer.stop();
+        m_artAppid = 0;
+        m_artIgdb = 0;
+    }
 }
 
 bool LibraryModel::setExecutable(int index, const QString &path) {

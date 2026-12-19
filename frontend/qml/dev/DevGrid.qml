@@ -13,7 +13,6 @@ Item {
         grid.resize(slotsAcross - 1, slotsDown - 1)
     }
 
-    // column 0 is A, row 14 is the row labeled 14. The letter header and number column sit outside those indexes.
     function cellOrigin(column, row) {
         var originX = (width - boardWidth) / 2
         var originY = (height - boardHeight) / 2
@@ -54,52 +53,6 @@ Item {
                 width: root.boardWidth
                 height: root.gap
                 color: "white"
-            }
-        }
-
-        Column {
-            anchors.fill: parent
-            spacing: root.gap
-
-            Repeater {
-                model: grid.rows + 1
-
-                Row {
-                    required property int index
-                    property int row: index
-                    spacing: root.gap
-                    width: root.boardWidth
-                    height: root.cell
-
-                    Repeater {
-                        model: grid.columns + 1
-
-                        Rectangle {
-                            required property int index
-                            readonly property int row: parent.row
-                            readonly property int column: index
-
-                            width: root.cell
-                            height: root.cell
-                            color: "transparent"
-
-                            Text {
-                                anchors.centerIn: parent
-                                color: "white"
-                                font.pixelSize: Config.gridFont
-                                text: {
-                                    if (row === 0 && column === 0)
-                                        return ""
-                                    if (row === 0)
-                                        return grid.columnLabel(column - 1)
-                                    if (column === 0)
-                                        return grid.rowLabel(row - 1)
-                                    return grid.cell(column - 1, row - 1)
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
     }

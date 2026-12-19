@@ -69,6 +69,7 @@ Item {
         protonIndex = 0
         editing = false
         proton.refresh()
+        applyDefaults()
         visible = true
     }
 
@@ -84,7 +85,18 @@ Item {
         protonIndex = 0
         editing = false
         proton.refresh()
+        applyDefaults()
         visible = true
+    }
+
+    function applyDefaults() {
+        if (mode === "unpack")
+            unpackPath = appSettings.gameFolder
+        var name = appSettings.proton
+        if (name.length < 1 || proton.indexOf(name) < 0)
+            name = proton.latest()
+        var at = proton.indexOf(name)
+        protonIndex = at >= 0 ? at : 0
     }
 
     function close() {

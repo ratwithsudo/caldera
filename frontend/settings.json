@@ -1,0 +1,17 @@
+{
+  "display": {
+    "fullscreen": false,
+    "gridSize": 50,
+    "fontSize": 14,
+    "animationDuration": 400,
+    "animationDelay": 500
+  },
+  "defaults": {
+    "gameFolder": "",
+    "proton": ""
+  },
+  "igdb": {
+    "clientId": "",
+    "clientSecret": ""
+  }
+}

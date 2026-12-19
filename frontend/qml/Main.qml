@@ -11,5 +11,7 @@ Window {
     DevGrid {
         anchors.fill: parent
         visible: Config.devMode
+        enabled: false
+        z: 100
     }
 }

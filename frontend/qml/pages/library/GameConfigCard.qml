@@ -16,7 +16,7 @@ Pane {
     property bool editingPath: false
     property bool editingText: false
     property bool dropOpen: false
-    readonly property bool itemChanging: changing || editingPath || editingText || dropOpen
+    readonly property bool itemChanging: changing || editingPath || editingText || dropOpen || confirmingDelete
     readonly property bool typing: editingPath || editingText
     property var textFace: function() {}
     property var textEdit: function() {}
@@ -35,10 +35,12 @@ Pane {
     property int dropIndex: 0
     property int pageIndex: 0
     readonly property var pageNames: ["APPEARANCE", "CONFIG"]
+    property bool confirmingDelete: false
+    signal deleted()
 
     property int itemIndex: 0
     property int configIndex: 0
-    readonly property var configFields: ["GAME NAME", "EXE LOCATION", "PROTON", "ARGUMENTS"]
+    readonly property var configFields: ["GAME NAME", "EXE LOCATION", "PROTON", "ARGUMENTS", "DELETE GAME"]
     readonly property int itemCount: 3
     property int revision: 0
     property int backgroundFocus: 0
@@ -49,11 +51,12 @@ Pane {
 
     readonly property int headerHeight: cell
     readonly property int listY: 2 * (cell + gap)
+    readonly property int listWidth: Config.listWidth
     readonly property int rowPitch: cell + gap
     readonly property int rowFocusHeight: 6 * cell + 5 * gap
-    readonly property int pathRowHeight: 3 * cell + 2 * gap
+    readonly property int configFocusHeight: 2 * cell + gap
     readonly property int keypadHeight: 7 * cell + 6 * gap + Config.padding * 2
-    readonly property int editRowHeight: pathRowHeight + cell + keypadHeight
+    readonly property int editRowHeight: configFocusHeight + cell + keypadHeight
     readonly property int menuWindow: 5
     readonly property var protonList: {
         var names = []
@@ -65,8 +68,8 @@ Pane {
     readonly property int dropRowHeight: {
         var shown = Math.min(menuWindow, protonList.length)
         if (!dropOpen || shown < 1)
-            return pathRowHeight
-        return pathRowHeight + gap + shown * cell + (shown - 1) * gap
+            return configFocusHeight
+        return configFocusHeight + gap + shown * cell + (shown - 1) * gap
     }
     readonly property int restWidth: Math.round(cell / 2)
     readonly property int restHeight: 2 * cell + gap
@@ -129,16 +132,26 @@ Pane {
         return normalBefore * rowPitch + focusedBefore * (rowFocusHeight + gap)
     }
 
-    readonly property real focusCenterX: leftPadding + availableWidth / 2
+    readonly property real focusCenterX: leftPadding + listWidth / 2
     readonly property real focusCenterY: pageIndex === 0
                                          ? topPadding + listY + rowY(itemIndex) + rowFocusHeight / 2
-                                         : topPadding + listY
+                                         : topPadding + listY + configRowY(configIndex) + configListFocusHeight / 2
+    readonly property int configListFocusHeight: configIndex === 2 ? dropRowHeight : (typing ? editRowHeight : configFocusHeight)
+
+    function configRowY(index) {
+        var focus = configIndex
+        var focusHeight = configListFocusHeight
+        var normalBefore = index - (focus < index ? 1 : 0)
+        var focusedBefore = focus < index ? 1 : 0
+        return normalBefore * rowPitch + focusedBefore * (focusHeight + gap)
+    }
 
     function resetModes() {
         changing = false
         editingPath = false
         editingText = false
         dropOpen = false
+        confirmingDelete = false
     }
 
     function showPage(index) {
@@ -160,12 +173,25 @@ Pane {
         proton.refresh()
         showPage(0)
         itemIndex = 0
+        configIndex = 0
         backgroundFocus = savedIndex(0)
         posterFocus = savedIndex(1)
         logoFocus = savedIndex(2)
     }
 
     function activate() {
+        if (pageIndex === 1) {
+            if (configIndex !== 4)
+                return
+            if (!confirmingDelete) {
+                confirmingDelete = true
+                return
+            }
+            if (steam.removeGame(gameIndex))
+                root.deleted()
+            confirmingDelete = false
+            return
+        }
         if (pageIndex !== 0)
             return
         if (!changing) {
@@ -223,14 +249,14 @@ Pane {
     function editText() {
         if (pageIndex !== 1 || (configIndex !== 0 && configIndex !== 3))
             return false
-        editingText = !editingText
+        editingText = true
         return true
     }
 
     function editPath() {
         if (pageIndex !== 1 || configIndex !== 1)
             return false
-        editingPath = !editingPath
+        editingPath = true
         return true
     }
 
@@ -294,6 +320,13 @@ Pane {
         return true
     }
 
+    function cancelDelete() {
+        if (!confirmingDelete)
+            return false
+        confirmingDelete = false
+        return true
+    }
+
     function moveItem(delta) {
         if (changing || moveDrop(delta))
             return
@@ -303,6 +336,7 @@ Pane {
                 return
             editingPath = false
             editingText = false
+            confirmingDelete = false
             configIndex = next
             return
         }
@@ -391,7 +425,7 @@ Pane {
         }
 
         Row {
-            x: (Config.listWidth - width) / 2
+            x: (root.listWidth - width) / 2
             anchors.verticalCenter: parent.verticalCenter
             spacing: root.cell
 
@@ -589,7 +623,7 @@ Pane {
         visible: root.pageIndex === 0
         x: 0
         y: root.listY
-        width: Config.listWidth
+        width: root.listWidth
         height: parent.height - root.listY
         clip: true
         count: root.itemCount
@@ -607,27 +641,23 @@ Pane {
             property int index: 0
             property bool focused: false
 
-            Text {
-                visible: !focused
-                anchors.fill: parent
-                anchors.leftMargin: root.cell + root.gap
-                anchors.rightMargin: Config.padding
-                text: root.configFields[index]
-                color: "white"
-                verticalAlignment: Text.AlignVCenter
-                elide: Text.ElideRight
-                font.family: Config.font
-                font.pixelSize: Config.fontSize
-                font.capitalization: Font.AllUppercase
-            }
+            width: parent ? parent.width : root.listWidth
+            height: parent ? parent.height : root.cell
 
-            PathList {
+            EntryList {
                 id: pathEditor
-                visible: focused && index === 1
+                visible: index === 1
                 anchors.fill: parent
                 label: root.configFields[index]
                 value: root.fieldValue(index)
-                editing: root.editingPath && index === 1
+                focused: parent.focused
+                editing: root.editingPath && index === 1 && parent.focused
+                capitalization: Font.MixedCase
+                prompts: [
+                    { input: "square", label: "CHOOSE FILE" },
+                    { input: "triangle", label: "PASTE" },
+                    { input: "cross", label: "OPEN KEYPAD" }
+                ]
                 cell: root.cell
                 gap: root.gap
                 onEditingChanged: {
@@ -645,25 +675,31 @@ Pane {
             }
 
             DropList {
-                visible: focused && index === 2
+                visible: index === 2
                 anchors.fill: parent
                 label: root.configFields[index]
                 value: root.fieldValue(index)
                 options: root.protonList
-                open: root.dropOpen
+                focused: parent.focused
+                open: root.dropOpen && parent.focused
                 highlight: root.dropIndex
                 cell: root.cell
                 gap: root.gap
                 windowSize: root.menuWindow
             }
 
-            TextList {
+            EntryList {
                 id: textEditor
-                visible: focused && (index === 0 || index === 3)
+                visible: index === 0 || index === 3
                 anchors.fill: parent
                 label: root.configFields[index]
                 value: root.fieldValue(index)
-                editing: root.editingText && index === root.configIndex
+                focused: parent.focused
+                editing: root.editingText && index === root.configIndex && parent.focused
+                capitalization: Font.AllUppercase
+                prompts: [
+                    { input: "cross", label: "OPEN KEYPAD" }
+                ]
                 cell: root.cell
                 gap: root.gap
                 onEditingChanged: {
@@ -679,6 +715,16 @@ Pane {
                 }
                 onDismissed: root.editingText = false
             }
+
+            SettingsList {
+                visible: index === 4
+                anchors.fill: parent
+                label: root.confirmingDelete && parent.focused ? "CONFIRM DELETE" : root.configFields[index]
+                actionLabel: root.confirmingDelete ? "DELETE" : "DELETE GAME"
+                focused: parent.focused
+                cell: root.cell
+                gap: root.gap
+            }
         }
     }
 
@@ -686,14 +732,14 @@ Pane {
         visible: root.pageIndex === 1
         x: 0
         y: root.listY
-        width: Config.listWidth
+        width: root.listWidth
         height: parent.height - root.listY
         clip: true
         count: root.configFields.length
         currentIndex: root.configIndex
         cell: root.cell
         gap: root.gap
-        focusHeight: root.configIndex === 2 ? root.dropRowHeight : (root.typing ? root.editRowHeight : root.pathRowHeight)
+        focusHeight: root.configListFocusHeight
         delegate: configRow
     }
 

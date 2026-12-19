@@ -27,6 +27,9 @@ set(CALDERA_QML
     frontend/qml/pages/library/LogoCard.qml
     frontend/qml/pages/library/RadialCard.qml
     frontend/qml/pages/library/GameConfigCard.qml
+    frontend/qml/pages/library/AddGameCard.qml
+    frontend/qml/pages/library/OptionsCard.qml
+    frontend/qml/pages/library/SettingsCard.qml
     frontend/qml/components/BackgroundImage.qml
     frontend/qml/components/LibraryRow.qml
     frontend/qml/components/VerticalGameList.qml
@@ -35,6 +38,10 @@ set(CALDERA_QML
     frontend/qml/components/primitives/list/PathList.qml
     frontend/qml/components/primitives/list/TextList.qml
     frontend/qml/components/primitives/list/DropList.qml
+    frontend/qml/components/primitives/list/SettingsList.qml
+    frontend/qml/components/primitives/list/EntryList.qml
+    frontend/qml/components/primitives/list/ToggleList.qml
+    frontend/qml/components/primitives/list/SliderList.qml
     frontend/qml/modal/SearchGame.qml
     frontend/qml/modal/SetupGame.qml
     frontend/qml/keymaps/DualSenseKeymap.qml
@@ -56,6 +63,9 @@ set_source_files_properties(frontend/qml/Config.qml PROPERTIES
     QT_RESOURCE_ALIAS Config.qml
 )
 
+set_source_files_properties(frontend/settings.json PROPERTIES
+    QT_RESOURCE_ALIAS settings.json
+)
 set_source_files_properties(assets/fonts/GeistMono-Regular.ttf PROPERTIES
     QT_RESOURCE_ALIAS fonts/GeistMono-Regular.ttf
 )
@@ -83,6 +93,7 @@ qt_add_executable(caldera
     frontend/bindings/LibraryModel.cpp
     frontend/bindings/GameSearch.cpp
     frontend/bindings/ProtonVersions.cpp
+    frontend/bindings/AppSettings.cpp
     frontend/bindings/logo_light.cpp
     backend/grid.c
     backend/sources/steam/steam_read.c
@@ -91,9 +102,15 @@ qt_add_executable(caldera
     backend/sources/launch.c
 )
 
+if(NOT CALDERA_VERSION)
+    set(CALDERA_VERSION "0.1.0")
+endif()
+
 target_include_directories(caldera PRIVATE backend frontend/bindings inputcontrols)
 target_compile_definitions(caldera PRIVATE
     CALDERA_QML_SOURCE_DIR="${CMAKE_SOURCE_DIR}/frontend/qml"
+    CALDERA_SETTINGS_DEFAULT="${CMAKE_SOURCE_DIR}/frontend/settings.json"
+    CALDERA_VERSION="${CALDERA_VERSION}"
 )
 
 qt_add_qml_module(caldera
@@ -105,6 +122,7 @@ qt_add_qml_module(caldera
 qt_add_resources(caldera fonts
     PREFIX "/"
     FILES
+        frontend/settings.json
         assets/fonts/GeistMono-Regular.ttf
         assets/fonts/GeistMono-Bold.ttf
         assets/images/ar3nuh.png

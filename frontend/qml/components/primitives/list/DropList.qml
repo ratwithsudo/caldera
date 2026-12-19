@@ -6,6 +6,7 @@ Item {
     property string label: ""
     property string value: ""
     property var options: []
+    property bool focused: true
     property bool open: false
     property int highlight: 0
     property int cell: Config.gridSize
@@ -14,7 +15,9 @@ Item {
 
     readonly property int optionCount: options ? options.length : 0
     readonly property int shown: Math.min(windowSize, optionCount)
-    readonly property int rowHeight: 3 * cell + 2 * gap
+    readonly property int restHeight: cell
+    readonly property int focusHeight: 2 * cell + gap
+    readonly property int sideInset: width >= 16 * cell ? cell + gap : Config.blockPadding
     readonly property int windowStart: {
         if (optionCount <= windowSize)
             return 0
@@ -26,66 +29,96 @@ Item {
     }
 
     implicitWidth: parent ? parent.width : 0
-    implicitHeight: rowHeight
-    height: rowHeight
+    implicitHeight: !focused ? restHeight : (open && shown > 0 ? focusHeight + gap + shown * cell + (shown - 1) * gap : focusHeight)
+    width: parent ? parent.width : implicitWidth
+    height: parent ? parent.height : implicitHeight
     clip: true
+
+    Text {
+        id: restValue
+        visible: !root.focused && root.value.length > 0
+        anchors.right: parent.right
+        anchors.rightMargin: root.sideInset
+        anchors.verticalCenter: parent.verticalCenter
+        width: Math.min(implicitWidth, parent.width / 2)
+        text: root.value
+        color: Config.colorInactive
+        horizontalAlignment: Text.AlignRight
+        elide: Text.ElideRight
+        font.family: Config.font
+        font.pixelSize: Config.fontSize
+        font.capitalization: Font.AllUppercase
+    }
+
+    Text {
+        visible: !root.focused
+        anchors.left: parent.left
+        anchors.leftMargin: root.sideInset
+        anchors.right: restValue.visible ? restValue.left : parent.right
+        anchors.rightMargin: restValue.visible ? Config.margin : Config.padding
+        anchors.verticalCenter: parent.verticalCenter
+        text: root.label
+        color: "white"
+        elide: Text.ElideRight
+        font.family: Config.font
+        font.pixelSize: Config.fontSize
+        font.capitalization: Font.AllUppercase
+    }
 
     Item {
         id: header
+        visible: root.focused
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        height: root.rowHeight
+        height: root.focusHeight
 
-        Item {
-            anchors.fill: parent
-            anchors.margins: Config.blockPadding
+        Text {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: root.sideInset
+            anchors.rightMargin: root.sideInset
+            anchors.top: parent.top
+            anchors.topMargin: Config.blockPadding
+            text: root.label
+            color: "black"
+            elide: Text.ElideRight
+            font.family: Config.font
+            font.pixelSize: Config.fontSize
+            font.capitalization: Font.AllUppercase
+        }
 
-            Column {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.top
-                spacing: Config.margin
+        Text {
+            anchors.left: parent.left
+            anchors.right: changePrompt.left
+            anchors.leftMargin: root.sideInset
+            anchors.rightMargin: Config.margin
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: Config.blockPadding
+            text: root.value
+            color: "black"
+            elide: Text.ElideRight
+            font.family: Config.font
+            font.pixelSize: Config.fontSize * 2
+            font.capitalization: Font.AllUppercase
+        }
 
-                Text {
-                    width: parent.width
-                    text: root.label
-                    color: "black"
-                    elide: Text.ElideRight
-                    font.family: Config.font
-                    font.pixelSize: Config.fontSize
-                    font.capitalization: Font.AllUppercase
-                }
-
-                Text {
-                    width: parent.width
-                    text: root.value
-                    color: "black"
-                    elide: Text.ElideRight
-                    font.family: Config.font
-                    font.pixelSize: Config.fontSize * 2
-                    font.capitalization: Font.AllUppercase
-                }
-            }
-
-            Row {
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                spacing: Config.margin
-
-                DualSenseKeymap {
-                    input: "cross"
-                    label: root.open ? "SELECT" : "CHANGE"
-                    color: "black"
-                    cell: root.cell
-                    gap: root.gap
-                }
-            }
+        DualSenseKeymap {
+            id: changePrompt
+            anchors.right: parent.right
+            anchors.rightMargin: root.sideInset
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: Config.blockPadding
+            input: "cross"
+            label: root.open ? "SELECT" : "CHANGE"
+            color: "black"
+            cell: root.cell
+            gap: root.gap
         }
     }
 
     Rectangle {
-        visible: root.open && root.shown > 0
+        visible: root.focused && root.open && root.shown > 0
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: header.bottom
@@ -113,8 +146,8 @@ Item {
 
                 Text {
                     anchors.fill: parent
-                    anchors.leftMargin: Config.blockPadding
-                    anchors.rightMargin: Config.blockPadding
+                    anchors.leftMargin: root.sideInset
+                    anchors.rightMargin: root.sideInset
                     text: root.options[parent.optionIndex]
                     color: parent.chosen ? "black" : "white"
                     verticalAlignment: Text.AlignVCenter

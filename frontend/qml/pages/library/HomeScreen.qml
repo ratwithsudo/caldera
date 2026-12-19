@@ -13,11 +13,12 @@ Window {
     property int logoTick: 0
     property int progressTick: 0
     property var stack: ["libraryList"]
+    property bool optionsOpen: false
     readonly property string page: stack[stack.length - 1]
     readonly property int outOfBoundsEdgeX: Math.round(gridBox.x)
     readonly property int outOfBoundsEdgeY: Math.round(gridBox.y)
     readonly property bool onFront: page === "gameFront" || page === "gameConfig"
-    readonly property bool inLibrary: page === "libraryList" || onFront
+    readonly property bool inLibrary: page === "libraryList" || page === "addGame" || onFront
 
     function has(name) {
         return stack.indexOf(name) !== -1
@@ -46,7 +47,7 @@ Window {
         var next = stack.slice()
         var at = -1
         for (var i = 0; i < next.length; ++i) {
-            if (next[i] === "libraryList" || next[i] === "gameFront" || next[i] === "gameConfig")
+            if (next[i] === "libraryList" || next[i] === "gameFront" || next[i] === "gameConfig" || next[i] === "addGame")
                 at = i
         }
         if (at < 0)
@@ -77,6 +78,35 @@ Window {
         showLibrary("gameConfig")
     }
 
+    function showAddGame() {
+        addGame.open()
+        showLibrary("addGame")
+    }
+
+    function showSettings() {
+        optionsOpen = false
+        settings.open()
+        push("settings")
+    }
+
+    function closeSettings() {
+        if (page !== "settings")
+            return
+        pop()
+        optionsOpen = true
+        optionsPanel.open()
+    }
+
+    function exitSettingsNoSave() {
+        settings.exitNoSave()
+        closeSettings()
+    }
+
+    function saveAndExitSettings() {
+        settings.saveAndExit()
+        closeSettings()
+    }
+
     function localPath(fileUrl) {
         var text = fileUrl.toString()
         if (text.indexOf("file://") === 0)
@@ -84,8 +114,20 @@ Window {
         return text
     }
 
+    function applyFullscreen() {
+        visibility = appSettings.fullscreen ? Window.FullScreen : Window.Windowed
+    }
+
     onActiveChanged: controller.active = active
-    Component.onCompleted: controller.active = active
+    Component.onCompleted: {
+        controller.active = active
+        applyFullscreen()
+    }
+
+    Connections {
+        target: appSettings
+        function onFullscreenChanged() { root.applyFullscreen() }
+    }
 
     Connections {
         target: steam
@@ -135,6 +177,10 @@ Window {
                 return gridBox.x + setupCard.x + setup.focusCenterX
             if (root.page === "search")
                 return gridBox.x + searchCard.x + search.focusCenterX
+            if (root.page === "addGame")
+                return addGameCard.x + addGame.focusCenterX
+            if (root.page === "settings")
+                return settingsCard.x + settings.focusCenterX
             if (root.inLibrary)
                 return gridBox.x + radialCard.x + radialCard.width / 2
             return listCard.x + browse.cardWidth / 2
@@ -144,6 +190,10 @@ Window {
                 return gridBox.y + setupCard.y + setup.focusCenterY
             if (root.page === "search")
                 return gridBox.y + searchCard.y + search.focusCenterY
+            if (root.page === "addGame")
+                return addGameCard.y + addGame.focusCenterY
+            if (root.page === "settings")
+                return settingsCard.y + settings.focusCenterY
             if (root.inLibrary)
                 return gridBox.y + radialCard.y + radialCard.height / 2
             return listCard.y + browse.focusedOffset + browse.focusHeight / 2
@@ -158,7 +208,8 @@ Window {
         anchors.fill: parent
         anchors.margins: Config.margin
         visible: Config.devMode
-        z: 0
+        enabled: false
+        z: 100
     }
 
     LibraryCard {
@@ -179,11 +230,25 @@ Window {
     LibraryStage {
         id: stage
         parent: gridBox
-        anchors.left: parent.left
         anchors.top: parent.top
         anchors.bottom: parent.bottom
-        width: root.page === "gameConfig" ? Math.max(0, configCard.homeX - gridBox.x) : parent.width
+        readonly property int addInset: Math.max(0, addGameCard.homeX + addGameCard.width - gridBox.x)
+        x: root.page === "addGame" ? addInset : 0
+        width: {
+            if (root.page === "gameConfig")
+                return Math.max(0, configCard.homeX - gridBox.x)
+            if (root.page === "addGame")
+                return Math.max(0, parent.width - addInset)
+            return parent.width
+        }
         z: 1
+
+        Behavior on x {
+            NumberAnimation {
+                duration: Config.animationDuration
+                easing.type: Easing.InOutCubic
+            }
+        }
 
         Behavior on width {
             NumberAnimation {
@@ -315,6 +380,82 @@ Window {
             bottomPadding: root.outOfBoundsEdgeY
             rightPadding: Config.cardEdge
             shown: configCard.revealed
+            onDeleted: {
+                if (browse.focusedIndex >= steam.count)
+                    browse.focusedIndex = Math.max(0, steam.count - 1)
+                root.showList()
+            }
+        }
+    }
+
+    LibraryCard {
+        id: addGameCard
+        parent: root.contentItem
+        edge: "left"
+        revealed: root.page === "addGame"
+        readonly property int span: root.outOfBoundsEdgeX + Config.listWidth + Config.cardEdge
+        homeX: 0
+        homeY: 0
+        width: span
+        height: root.height
+        zOrder: 3
+        AddGameCard {
+            id: addGame
+            anchors.fill: parent
+            cell: devGrid.cell
+            gap: devGrid.gap
+            leftPadding: Config.cardEdge
+            topPadding: root.outOfBoundsEdgeY
+            bottomPadding: root.outOfBoundsEdgeY
+            rightPadding: root.outOfBoundsEdgeX
+            shown: addGameCard.revealed
+        }
+    }
+
+    LibraryCard {
+        id: optionsCard
+        parent: root.contentItem
+        edge: "down"
+        revealed: root.optionsOpen
+        homeX: 0
+        homeY: parent.height - height
+        width: parent.width
+        height: optionsPanel.implicitHeight
+        zOrder: 4
+        OptionsCard {
+            id: optionsPanel
+            width: parent.width
+            cell: devGrid.cell
+            gap: devGrid.gap
+            leftPadding: root.outOfBoundsEdgeX
+            rightPadding: root.outOfBoundsEdgeX
+            topPadding: Config.cardEdge
+            bottomPadding: root.outOfBoundsEdgeY
+            shown: optionsCard.revealed
+            onOpenSettings: root.showSettings()
+        }
+    }
+
+    LibraryCard {
+        id: settingsCard
+        parent: root.contentItem
+        edge: "right"
+        revealed: root.page === "settings"
+        homeX: 0
+        homeY: 0
+        width: parent.width
+        height: parent.height
+        zOrder: 5
+        SettingsCard {
+            id: settings
+            anchors.fill: parent
+            cell: devGrid.cell
+            gap: devGrid.gap
+            leftPadding: root.outOfBoundsEdgeX
+            rightPadding: root.outOfBoundsEdgeX
+            topPadding: root.outOfBoundsEdgeY
+            bottomPadding: root.outOfBoundsEdgeY
+            shown: settingsCard.revealed
         }
     }
 
@@ -398,6 +539,27 @@ Window {
                 gap: devGrid.gap
             }
         }
+
+    }
+
+    LibraryCard {
+        id: exitAddBlock
+        parent: gridBox
+        edge: "left"
+        revealed: root.page === "addGame"
+        homeX: stage.x
+        homeY: browse.promptY
+        width: exitAddPrompt.width
+        height: devGrid.cell
+        zOrder: 2
+        DualSenseKeymap {
+            id: exitAddPrompt
+            input: "right"
+            label: "EXIT WITHOUT SAVE"
+            color: "white"
+            cell: devGrid.cell
+            gap: devGrid.gap
+        }
     }
 
     LibraryCard {
@@ -406,7 +568,7 @@ Window {
         edge: "right"
         revealed: root.inLibrary
         readonly property int promptWidth: Math.max(configurePrompt.width, exitPrompt.width, addPrompt.width)
-        homeX: stage.width - width
+        homeX: stage.x + stage.width - width
         homeY: browse.promptY
         width: promptWidth
         height: devGrid.cell
@@ -449,7 +611,7 @@ Window {
 
         LibraryCard {
             edge: "right"
-            revealed: !browse.onGame
+            revealed: root.page === "libraryList" && !browse.onGame
             homeX: rightPromptBlock.width - width
             homeY: (rightPromptBlock.height - addPrompt.height) / 2
             width: addPrompt.width
@@ -457,7 +619,7 @@ Window {
             DualSenseKeymap {
                 id: addPrompt
                 input: "cross"
-                label: "SIMPLE ADD GAME"
+                label: "ADD NEW GAME"
                 color: "white"
                 cell: devGrid.cell
                 gap: devGrid.gap
@@ -501,8 +663,7 @@ Window {
         target: browse
         function onPlay(index) { steam.play(index) }
         function onAdd() {
-            search.open()
-            root.push("search")
+            root.showAddGame()
         }
         function onUnpack(name) {
             setup.openUnpack(name)
@@ -515,6 +676,18 @@ Window {
     Connections {
         target: controller
         function onSquare() {
+            if (root.optionsOpen)
+                return
+            if (root.page === "settings") {
+                if (settings.editingEntry) {
+                    settings.pressFace("square")
+                    return
+                }
+                if (settings.chooseFolder())
+                    return
+                root.saveAndExitSettings()
+                return
+            }
             if (root.page === "search") {
                 search.face("square")
                 return
@@ -525,6 +698,22 @@ Window {
                     return
                 }
                 setup.pickFile()
+                return
+            }
+            if (root.page === "addGame") {
+                if (addGame.onSetup) {
+                    if (addGame.typing) {
+                        addGame.pressFace("square")
+                        return
+                    }
+                    addGame.pickExecutable()
+                    return
+                }
+                if (addGame.typing || addGame.itemIndex === 0) {
+                    addGame.confirmSearch()
+                    return
+                }
+                addGame.openSetup()
                 return
             }
             if (root.page === "gameConfig") {
@@ -539,6 +728,20 @@ Window {
                 browse.square()
         }
         function onCircle() {
+            if (root.optionsOpen) {
+                root.optionsOpen = false
+                return
+            }
+            if (root.page === "settings") {
+                if (settings.editingEntry) {
+                    settings.takeCircle()
+                    return
+                }
+                if (settings.cancelDrop())
+                    return
+                root.exitSettingsNoSave()
+                return
+            }
             if (root.page === "search") {
                 search.face("circle")
                 return
@@ -554,12 +757,22 @@ Window {
                     search.release()
                 return
             }
+            if (root.page === "addGame") {
+                if (addGame.typing) {
+                    addGame.pressFace("circle")
+                    return
+                }
+                if (addGame.cancelDrop() || addGame.backToSearch())
+                    return
+                root.showList()
+                return
+            }
             if (root.page === "gameConfig") {
                 if (config.typing) {
                     config.pressFace("circle")
                     return
                 }
-                if (config.cancelChange() || config.cancelDrop())
+                if (config.cancelChange() || config.cancelDrop() || config.cancelDelete())
                     return
                 root.showFront()
                 return
@@ -568,10 +781,21 @@ Window {
                 root.pop()
         }
         function onCircleHeld() {
+            if (root.optionsOpen || root.page === "settings")
+                return
             if (root.inLibrary)
                 browse.circleHeld()
         }
         function onTriangle() {
+            if (root.optionsOpen)
+                return
+            if (root.page === "settings") {
+                if (settings.editingEntry)
+                    settings.pressFace("triangle")
+                else
+                    settings.pasteFolder()
+                return
+            }
             if (root.page === "search") {
                 search.face("triangle")
                 return
@@ -584,6 +808,13 @@ Window {
                 setup.beginEdit()
                 return
             }
+            if (root.page === "addGame" && addGame.typing) {
+                addGame.pressFace("triangle")
+                return
+            }
+            if (root.page === "addGame" && (addGame.pastePath() || addGame.dropOpen))
+                return
+
             if (root.page === "gameConfig" && config.typing) {
                 config.pressFace("triangle")
                 return
@@ -594,6 +825,18 @@ Window {
                 browse.triangle()
         }
         function onCross() {
+            if (root.optionsOpen) {
+                optionsPanel.activate()
+                return
+            }
+            if (root.page === "settings") {
+                if (settings.editingEntry) {
+                    settings.pressFace("cross")
+                    return
+                }
+                settings.activate()
+                return
+            }
             if (root.page === "setup") {
                 if (setup.editing) {
                     setup.pressFace("cross")
@@ -611,6 +854,26 @@ Window {
                     return
                 browse.focusedIndex = added
                 root.home()
+                return
+            }
+            if (root.page === "addGame") {
+                if (addGame.typing) {
+                    addGame.pressFace("cross")
+                    return
+                }
+                if (addGame.onSetup) {
+                    if (addGame.editPath() || addGame.editText() || addGame.changeDrop())
+                        return
+                    if (!addGame.activate())
+                        return
+                    var added = steam.addManual(addGame.gameName, addGame.executablePath, addGame.protonName(), addGame.arguments, addGame.igdbId)
+                    if (added < 0)
+                        return
+                    browse.focusedIndex = added
+                    root.home()
+                    return
+                }
+                addGame.editSearch()
                 return
             }
             if (root.page === "gameConfig") {
@@ -631,6 +894,15 @@ Window {
                 browse.cross()
         }
         function onDown() {
+            if (root.optionsOpen)
+                return
+            if (root.page === "settings") {
+                if (settings.editingEntry)
+                    settings.edit("down")
+                else
+                    settings.moveItem(1)
+                return
+            }
             if (root.page === "setup") {
                 if (setup.editing)
                     setup.edit("down")
@@ -638,7 +910,12 @@ Window {
                     setup.moveFocus(1)
             } else if (root.page === "search")
                 search.edit("down")
-            else if (root.page === "gameConfig") {
+            else if (root.page === "addGame") {
+                if (addGame.typing)
+                    addGame.edit("down")
+                else
+                    addGame.moveItem(1)
+            } else if (root.page === "gameConfig") {
                 if (config.typing)
                     config.edit("down")
                 else
@@ -647,6 +924,15 @@ Window {
                 browse.move(1)
         }
         function onUp() {
+            if (root.optionsOpen)
+                return
+            if (root.page === "settings") {
+                if (settings.editingEntry)
+                    settings.edit("up")
+                else
+                    settings.moveItem(-1)
+                return
+            }
             if (root.page === "setup") {
                 if (setup.editing)
                     setup.edit("up")
@@ -654,7 +940,12 @@ Window {
                     setup.moveFocus(-1)
             } else if (root.page === "search")
                 search.edit("up")
-            else if (root.page === "gameConfig") {
+            else if (root.page === "addGame") {
+                if (addGame.typing)
+                    addGame.edit("up")
+                else
+                    addGame.moveItem(-1)
+            } else if (root.page === "gameConfig") {
                 if (config.typing)
                     config.edit("up")
                 else
@@ -663,6 +954,17 @@ Window {
                 browse.move(-1)
         }
         function onLeft() {
+            if (root.optionsOpen) {
+                optionsPanel.moveItem(-1)
+                return
+            }
+            if (root.page === "settings") {
+                if (settings.editingEntry)
+                    settings.edit("left")
+                else
+                    settings.nudge(-1)
+                return
+            }
             if (root.page === "search") {
                 search.edit("left")
                 return
@@ -670,6 +972,11 @@ Window {
             if (root.page === "setup") {
                 if (setup.editing)
                     setup.edit("left")
+                return
+            }
+            if (root.page === "addGame") {
+                if (addGame.typing)
+                    addGame.edit("left")
                 return
             }
             if (root.page === "gameConfig") {
@@ -689,16 +996,36 @@ Window {
                 root.showFront()
         }
         function onL1() {
+            if (root.optionsOpen)
+                return
+            if (root.page === "settings") {
+                if (!settings.editingEntry)
+                    settings.cyclePage(-1)
+                return
+            }
             if (root.page === "gameConfig" && !config.typing)
                 config.cyclePage(-1)
         }
         function onR1() {
+            if (root.optionsOpen)
+                return
+            if (root.page === "settings") {
+                if (settings.editingEntry)
+                    settings.edit("backspace")
+                else
+                    settings.cyclePage(1)
+                return
+            }
             if (root.page === "search") {
                 search.edit("backspace")
                 return
             }
             if (root.page === "setup" && setup.editing) {
                 setup.edit("backspace")
+                return
+            }
+            if (root.page === "addGame" && addGame.typing) {
+                addGame.edit("backspace")
                 return
             }
             if (root.page === "gameConfig") {
@@ -709,6 +1036,13 @@ Window {
             }
         }
         function onR2() {
+            if (root.optionsOpen)
+                return
+            if (root.page === "settings") {
+                if (settings.editingEntry)
+                    settings.edit("paste")
+                return
+            }
             if (root.page === "search") {
                 search.edit("paste")
                 return
@@ -717,10 +1051,25 @@ Window {
                 setup.edit("paste")
                 return
             }
+            if (root.page === "addGame" && addGame.typing) {
+                addGame.edit("paste")
+                return
+            }
             if (root.page === "gameConfig" && config.typing)
                 config.edit("paste")
         }
         function onRight() {
+            if (root.optionsOpen) {
+                optionsPanel.moveItem(1)
+                return
+            }
+            if (root.page === "settings") {
+                if (settings.editingEntry)
+                    settings.edit("right")
+                else
+                    settings.nudge(1)
+                return
+            }
             if (root.page === "search") {
                 search.edit("right")
                 return
@@ -728,6 +1077,13 @@ Window {
             if (root.page === "setup") {
                 if (setup.editing)
                     setup.edit("right")
+                return
+            }
+            if (root.page === "addGame") {
+                if (addGame.typing)
+                    addGame.edit("right")
+                else if (!addGame.backToSearch())
+                    root.showList()
                 return
             }
             if (root.page === "gameConfig") {
@@ -739,6 +1095,15 @@ Window {
                 root.showFront()
             else if (root.page === "gameFront")
                 root.showConfig()
+        }
+        function onOptionsPressed() {
+            if (root.page === "settings") {
+                root.exitSettingsNoSave()
+                return
+            }
+            root.optionsOpen = !root.optionsOpen
+            if (root.optionsOpen)
+                optionsPanel.open()
         }
     }
 }

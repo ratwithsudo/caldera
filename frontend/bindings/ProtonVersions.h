@@ -15,6 +15,8 @@ public:
     int count() const;
     Q_INVOKABLE void refresh();
     Q_INVOKABLE QString name(int index) const;
+    Q_INVOKABLE QString latest() const;
+    Q_INVOKABLE int indexOf(const QString &name) const;
 
 signals:
     void versionsChanged();

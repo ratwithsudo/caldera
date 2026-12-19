@@ -41,6 +41,30 @@ int caldera_igdb_fetch_cover(const char *image_id, char *dest, size_t dest_len);
  * even if an image is missing, or -1 when the query fails. */
 int caldera_igdb_fetch_art(long long igdb_id, struct game *game, const char *backgrounds_root);
 
+/* Download art for one IGDB game into a staging folder. The first poster,
+ * logo, and background land first; remaining choices follow. A newer call
+ * replaces an older one. Returns 0 when the game query succeeds. */
+int caldera_igdb_prefetch_art(long long igdb_id);
+
+/* Block until the matching prefetch finishes. No-op when nothing is running. */
+void caldera_igdb_wait_art(long long igdb_id);
+
+/* Stop the current art prefetch. In-flight requests finish, then no more start.
+ * A committed install keeps downloading. */
+void caldera_igdb_cancel_art(void);
+
+/* Keep the current prefetch running after the game is added. */
+void caldera_igdb_commit_art(void);
+
+/* Non-zero while art for this IGDB id is still downloading. */
+int caldera_igdb_art_busy(long long igdb_id);
+
+/* Copy whatever staged art exists into the library folders for appid.
+ * Writes poster, banner, and logo paths when those files are ready. */
+int caldera_igdb_install_art(long long igdb_id, long long appid, const char *backgrounds_root,
+                             char *poster, size_t poster_len, char *banner, size_t banner_len,
+                             char *logo, size_t logo_len);
+
 #ifdef __cplusplus
 }
 #endif

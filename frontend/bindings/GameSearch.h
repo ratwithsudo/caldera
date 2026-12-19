@@ -13,6 +13,8 @@ class GameSearch : public QObject {
     Q_PROPERTY(int posterRevision READ posterRevision NOTIFY posterRevisionChanged)
 
 public:
+    static constexpr int kResultCap = 12;
+
     explicit GameSearch(QObject *parent = nullptr);
 
     int count() const;
@@ -25,6 +27,7 @@ public:
     Q_INVOKABLE QString studio(int index) const;
     Q_INVOKABLE QUrl poster(int index) const;
     Q_INVOKABLE void moveFocus(int delta);
+    Q_INVOKABLE void requestPoster(int index);
 
 signals:
     void resultsChanged();
@@ -39,13 +42,14 @@ private:
         QString studio;
         QString coverId;
         QString poster;
+        bool fetching = false;
     };
 
-    void requestPoster(int index);
+    void prefetchPosters();
+    bool posterBusy() const;
 
     int m_request = 0;
     int m_focused = 0;
-    int m_posterSerial = 0;
     int m_posterRevision = 0;
     QVector<Hit> m_hits;
 };

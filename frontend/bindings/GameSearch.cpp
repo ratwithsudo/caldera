@@ -62,16 +62,26 @@ QUrl GameSearch::poster(int index) const {
     return QUrl::fromLocalFile(m_hits.at(index).poster);
 }
 
+bool GameSearch::posterBusy() const {
+    for (const Hit &hit : m_hits) {
+        if (hit.fetching) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void GameSearch::requestPoster(int index) {
-    if (index < 0 || index >= m_hits.size() || !m_hits.at(index).poster.isEmpty()) {
+    if (posterBusy() || index < 0 || index >= m_hits.size() || !m_hits[index].poster.isEmpty() || m_hits[index].fetching) {
         return;
     }
-    const QString imageId = m_hits.at(index).coverId;
+    const QString imageId = m_hits[index].coverId;
     if (imageId.isEmpty()) {
         return;
     }
-    const int serial = ++m_posterSerial;
-    std::thread([this, imageId, index, serial] {
+    m_hits[index].fetching = true;
+    const int request = m_request;
+    std::thread([this, imageId, index, request] {
         char path[PATH_MAX];
         int ok = -1;
         {
@@ -81,19 +91,38 @@ void GameSearch::requestPoster(int index) {
         const QString poster = ok == 0 ? QString::fromUtf8(path) : QString();
         QMetaObject::invokeMethod(
             this,
-            [this, index, serial, imageId, poster] {
-                if (serial != m_posterSerial || index < 0 || index >= m_hits.size()) {
+            [this, index, request, imageId, poster] {
+                if (request != m_request || index < 0 || index >= m_hits.size()) {
                     return;
                 }
                 if (m_hits[index].coverId != imageId) {
                     return;
                 }
+                m_hits[index].fetching = false;
                 m_hits[index].poster = poster;
                 ++m_posterRevision;
                 emit posterRevisionChanged();
+                prefetchPosters();
             },
             Qt::QueuedConnection);
     }).detach();
+}
+
+void GameSearch::prefetchPosters() {
+    if (posterBusy()) {
+        return;
+    }
+    if (m_focused >= 0 && m_focused < m_hits.size()
+        && m_hits[m_focused].poster.isEmpty() && !m_hits[m_focused].coverId.isEmpty()) {
+        requestPoster(m_focused);
+        return;
+    }
+    for (int i = 0; i < m_hits.size(); ++i) {
+        if (m_hits[i].poster.isEmpty() && !m_hits[i].coverId.isEmpty()) {
+            requestPoster(i);
+            return;
+        }
+    }
 }
 
 void GameSearch::moveFocus(int delta) {
@@ -107,12 +136,11 @@ void GameSearch::moveFocus(int delta) {
     }
     m_focused = next;
     emit focusedIndexChanged();
-    requestPoster(m_focused);
+    prefetchPosters();
 }
 
 void GameSearch::search(const QString &query) {
     const int request = ++m_request;
-    ++m_posterSerial;
     const QString text = query.trimmed();
     if (text.isEmpty()) {
         m_hits.clear();
@@ -123,16 +151,17 @@ void GameSearch::search(const QString &query) {
     }
 
     std::thread([this, text, request] {
-        caldera_igdb_title found[12];
+        caldera_igdb_title found[kResultCap];
         int count = -1;
         {
             QMutexLocker lock(&g_search_mutex);
-            count = caldera_igdb_search_titles(text.toUtf8().constData(), found, 12);
+            count = caldera_igdb_search_titles(text.toUtf8().constData(), found, kResultCap);
         }
         QVector<Hit> hits;
         if (count > 0) {
-            hits.reserve(count);
-            for (int i = 0; i < count; ++i) {
+            const int take = std::min(count, kResultCap);
+            hits.reserve(take);
+            for (int i = 0; i < take; ++i) {
                 Hit hit;
                 hit.id = found[i].id;
                 hit.year = found[i].year;
@@ -152,7 +181,7 @@ void GameSearch::search(const QString &query) {
                 m_focused = 0;
                 emit resultsChanged();
                 emit focusedIndexChanged();
-                requestPoster(0);
+                prefetchPosters();
             },
             Qt::QueuedConnection);
     }).detach();

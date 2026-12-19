@@ -2,10 +2,11 @@ pragma Singleton
 import QtQuick
 
 QtObject {
-    readonly property int gridSize: 50
+    readonly property int gridSize: appSettings.gridSize
     readonly property int gridFont: 10
     readonly property string font: "Geist Mono"
-    readonly property int fontSize: 14
+    readonly property int fontSize: appSettings.fontSize
+    readonly property string version: BuildInfo.version + " - INDEV"
     readonly property bool devMode: true
 
     
@@ -18,6 +19,7 @@ QtObject {
     readonly property int iconSize: 42
     readonly property int gap: 1
     readonly property int cardEdge: Math.round(gridSize / 3)
+    readonly property int blockInset: 8
     readonly property int blockPadding: 8
     readonly property int padding: 3
     readonly property int margin: 10
@@ -27,6 +29,6 @@ QtObject {
     readonly property real blur: 1
     readonly property real cardBlur: 1
     readonly property int letterHold: 750
-    readonly property int animationDuration: 400
-    readonly property int animationDelay: 500
+    readonly property int animationDuration: appSettings.animationDuration
+    readonly property int animationDelay: appSettings.animationDelay
 }

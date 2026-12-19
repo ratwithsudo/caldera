@@ -51,6 +51,10 @@ bool InputControls::l1Held() const {
     return m_l1Held;
 }
 
+qreal InputControls::battery() const {
+    return m_battery;
+}
+
 void InputControls::setActive(bool active) {
     if (m_active == active) {
         return;
@@ -77,6 +81,7 @@ void InputControls::openFirst() {
         }
         m_pad = pad;
         m_instance = SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad));
+        m_batteryTick = 125;
         return;
     }
 }
@@ -98,6 +103,39 @@ void InputControls::closePad() {
         m_stickY = 0;
         emit stickChanged();
     }
+    if (m_battery != 0) {
+        m_battery = 0;
+        emit batteryChanged();
+    }
+}
+
+void InputControls::updateBattery() {
+    qreal next = 0;
+    if (m_pad != nullptr) {
+        switch (SDL_JoystickCurrentPowerLevel(SDL_GameControllerGetJoystick(m_pad))) {
+        case SDL_JOYSTICK_POWER_EMPTY:
+            next = 0.05;
+            break;
+        case SDL_JOYSTICK_POWER_LOW:
+            next = 0.25;
+            break;
+        case SDL_JOYSTICK_POWER_MEDIUM:
+            next = 0.5;
+            break;
+        case SDL_JOYSTICK_POWER_FULL:
+        case SDL_JOYSTICK_POWER_WIRED:
+            next = 1.0;
+            break;
+        default:
+            next = 0;
+            break;
+        }
+    }
+    if (std::abs(next - m_battery) < 0.001) {
+        return;
+    }
+    m_battery = next;
+    emit batteryChanged();
 }
 
 void InputControls::poll() {
@@ -138,6 +176,10 @@ void InputControls::poll() {
     }
     if (m_pad == nullptr) {
         openFirst();
+    }
+    if (++m_batteryTick >= 125) {
+        m_batteryTick = 0;
+        updateBattery();
     }
 }
 
@@ -193,6 +235,9 @@ void InputControls::button(int id, bool pressed) {
         break;
     case SDL_CONTROLLER_BUTTON_BACK:
         emit createPressed();
+        break;
+    case SDL_CONTROLLER_BUTTON_START:
+        emit optionsPressed();
         break;
     default:
         break;

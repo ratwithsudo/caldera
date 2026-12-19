@@ -1,9 +1,11 @@
 #ifndef CALDERA_LIBRARY_MODEL_H
 #define CALDERA_LIBRARY_MODEL_H
 
+#include <QDateTime>
 #include <QHash>
 #include <QObject>
 #include <QString>
+#include <QTimer>
 #include <QUrl>
 #include <QVector>
 
@@ -41,7 +43,10 @@ public:
     Q_INVOKABLE void selectLogo(int index, int image);
     Q_INVOKABLE bool addLogo(int index, const QUrl &url);
     Q_INVOKABLE QString imageResolution(const QUrl &url) const;
+    Q_INVOKABLE void prefetchArt(qint64 igdbId);
+    Q_INVOKABLE void cancelArt();
     Q_INVOKABLE int addManual(const QString &name, const QString &executable, const QString &proton, const QString &arguments, qint64 igdbId);
+    Q_INVOKABLE bool removeGame(int index);
     Q_INVOKABLE bool hasExecutable(int index) const;
     Q_INVOKABLE bool setExecutable(int index, const QString &path);
     Q_INVOKABLE qint64 appid(int index) const;
@@ -87,6 +92,8 @@ private:
     void finishVerify(qint64 appid, bool ok, const QString &detail);
     void clearExecutable(qint64 appid);
     static void notify(const QString &title, const QString &body, bool error);
+    void ingestArt();
+    void refreshImages(Entry &game);
 
     struct Pending {
         QString directory;
@@ -98,6 +105,12 @@ private:
 
     QVector<Entry> m_games;
     QHash<qint64, Pending> m_pending;
+    QTimer m_artTimer;
+    qint64 m_artAppid = 0;
+    qint64 m_artIgdb = 0;
+    QDateTime m_artPosterStamp;
+    QDateTime m_artBannerStamp;
+    QDateTime m_artLogoStamp;
 };
 
 #endif

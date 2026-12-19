@@ -2,6 +2,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QRegularExpression>
 #include <QSet>
 
 #include <algorithm>
@@ -79,6 +80,52 @@ QString ProtonVersions::name(int index) const {
         return {};
     }
     return m_names.at(index);
+}
+
+namespace {
+int compareKeys(const QList<int> &a, const QList<int> &b) {
+    const int count = qMax(a.size(), b.size());
+    for (int i = 0; i < count; ++i) {
+        const int left = i < a.size() ? a.at(i) : 0;
+        const int right = i < b.size() ? b.at(i) : 0;
+        if (left != right) {
+            return left - right;
+        }
+    }
+    return 0;
+}
+} // namespace
+
+QString ProtonVersions::latest() const {
+    QString best;
+    QList<int> bestKey;
+    bool bestExperimental = false;
+    const QRegularExpression digits(QStringLiteral("(\\d+)"));
+    for (const QString &name : m_names) {
+        const bool experimental = name.contains(QStringLiteral("Experimental"), Qt::CaseInsensitive);
+        QList<int> key;
+        auto it = digits.globalMatch(name);
+        while (it.hasNext()) {
+            key.append(it.next().captured(1).toInt());
+        }
+        const int keyCmp = compareKeys(key, bestKey);
+        const bool better = best.isEmpty()
+            || (experimental && !bestExperimental)
+            || (experimental == bestExperimental && keyCmp > 0)
+            || (experimental == bestExperimental && keyCmp == 0
+                && name.compare(best, Qt::CaseInsensitive) > 0);
+        if (!better) {
+            continue;
+        }
+        best = name;
+        bestKey = key;
+        bestExperimental = experimental;
+    }
+    return best;
+}
+
+int ProtonVersions::indexOf(const QString &name) const {
+    return m_names.indexOf(name);
 }
 
 void ProtonVersions::refresh() {

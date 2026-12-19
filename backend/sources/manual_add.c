@@ -1,7 +1,6 @@
 #include "sources/manual_add.h"
 
 #include "sources/igdb/igdb_read.h"
-#include "sources/library_game.h"
 #include "sources/steam/steam_read.h"
 
 #include <ctype.h>
@@ -35,40 +34,6 @@ static const char *trim(const char *text, char *out, size_t out_len) {
     memcpy(out, text, length);
     out[length] = '\0';
     return out;
-}
-
-static int copy_file(const char *src, const char *dest) {
-    FILE *in = fopen(src, "rb");
-    FILE *out;
-    char buffer[1 << 16];
-    size_t n;
-    int failed = 0;
-    if (in == NULL) {
-        return -1;
-    }
-    out = fopen(dest, "wb");
-    if (out == NULL) {
-        fclose(in);
-        return -1;
-    }
-    while ((n = fread(buffer, 1, sizeof buffer, in)) > 0) {
-        if (fwrite(buffer, 1, n, out) != n) {
-            failed = 1;
-            break;
-        }
-    }
-    if (ferror(in)) {
-        failed = 1;
-    }
-    fclose(in);
-    if (fclose(out) != 0) {
-        failed = 1;
-    }
-    if (failed) {
-        unlink(dest);
-        return -1;
-    }
-    return 0;
 }
 
 static int mkdir_one(const char *path) {
@@ -124,24 +89,6 @@ static int next_appid(sqlite3 *db, long long *appid) {
     sqlite3_finalize(stmt);
     *appid = lowest < 0 ? lowest - 1 : -1;
     return 0;
-}
-
-static void place_image(const char *src, const char *dir, long long appid, char *dest, size_t dest_len) {
-    const char *dot;
-    const char *ext;
-    dest[0] = '\0';
-    if (src == NULL || src[0] == '\0') {
-        return;
-    }
-    dot = strrchr(src, '.');
-    ext = dot == NULL ? "" : dot;
-    snprintf(dest, dest_len, "%s/%lld%s", dir, appid, ext);
-    if (copy_file(src, dest) != 0) {
-        dest[0] = '\0';
-    }
-    if (strncmp(src, "/tmp/caldera-igdb-", 18) == 0) {
-        unlink(src);
-    }
 }
 
 struct exe_pick {
@@ -266,7 +213,6 @@ int caldera_manual_add(const char *name, const char *executable, const char *pro
     char poster[PATH_MAX];
     char logo[PATH_MAX];
     char banner[PATH_MAX];
-    struct game art;
     sqlite3 *db = NULL;
     sqlite3_stmt *stmt = NULL;
     long long appid = 0;
@@ -306,16 +252,12 @@ int caldera_manual_add(const char *name, const char *executable, const char *pro
         sqlite3_close(db);
         return -1;
     }
-    memset(&art, 0, sizeof art);
-    art.appid = appid;
-    if (igdb_id > 0) {
-        caldera_igdb_fetch_art(igdb_id, &art, backgrounds);
-    }
-    place_image(art.poster_src, posters, appid, poster, sizeof poster);
-    place_image(art.logo_src, logos, appid, logo, sizeof logo);
+    poster[0] = '\0';
+    logo[0] = '\0';
     banner[0] = '\0';
-    if (art.banner_src[0] != '\0') {
-        snprintf(banner, sizeof banner, "%s", art.banner_src);
+    if (igdb_id > 0) {
+        caldera_igdb_commit_art();
+        caldera_igdb_install_art(igdb_id, appid, backgrounds, poster, sizeof poster, banner, sizeof banner, logo, sizeof logo);
     }
     if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) {
         fprintf(stderr, "library: custom game insert failed\n");
@@ -355,4 +297,46 @@ int caldera_manual_add(const char *name, const char *executable, const char *pro
     }
     fprintf(stderr, "library: added custom game %lld\n", appid);
     return 0;
+}
+
+int caldera_manual_apply_art(long long appid, long long igdb_id, char *poster, size_t poster_len, char *banner, size_t banner_len, char *logo, size_t logo_len) {
+    char root[PATH_MAX];
+    char backgrounds[PATH_MAX];
+    sqlite3 *db = NULL;
+    sqlite3_stmt *stmt = NULL;
+    int rc = -1;
+    if (poster != NULL && poster_len > 0) {
+        poster[0] = '\0';
+    }
+    if (banner != NULL && banner_len > 0) {
+        banner[0] = '\0';
+    }
+    if (logo != NULL && logo_len > 0) {
+        logo[0] = '\0';
+    }
+    if (appid == 0 || igdb_id <= 0 || library_root(root, sizeof root) != 0) {
+        return -1;
+    }
+    snprintf(backgrounds, sizeof backgrounds, "%s/images/backgrounds", root);
+    caldera_igdb_install_art(igdb_id, appid, backgrounds, poster, poster_len, banner, banner_len, logo, logo_len);
+    if (sqlite3_open(caldera_library_db_path(), &db) != SQLITE_OK) {
+        sqlite3_close(db);
+        return -1;
+    }
+    if (sqlite3_prepare_v2(db,
+                           "UPDATE games SET "
+                           "poster=CASE WHEN ?1 != '' THEN ?1 ELSE poster END, "
+                           "banner=CASE WHEN ?2 != '' THEN ?2 ELSE banner END, "
+                           "logo=CASE WHEN ?3 != '' THEN ?3 ELSE logo END "
+                           "WHERE appid=?4",
+                           -1, &stmt, NULL) == SQLITE_OK) {
+        sqlite3_bind_text(stmt, 1, poster != NULL ? poster : "", -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(stmt, 2, banner != NULL ? banner : "", -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(stmt, 3, logo != NULL ? logo : "", -1, SQLITE_TRANSIENT);
+        sqlite3_bind_int64(stmt, 4, appid);
+        rc = sqlite3_step(stmt) == SQLITE_DONE ? 0 : -1;
+    }
+    sqlite3_finalize(stmt);
+    sqlite3_close(db);
+    return rc;
 }

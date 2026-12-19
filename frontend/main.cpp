@@ -1,3 +1,4 @@
+#include "AppSettings.h"
 #include "GameSearch.h"
 #include "InputControls.h"
 #include "GridModel.h"
@@ -14,6 +15,8 @@
 #include <QKeyEvent>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QQmlPropertyMap>
+#include <QtQml>
 #include <QTextStream>
 #include <QTimer>
 
@@ -72,14 +75,17 @@ bool devModeFromConfig() {
 
 class DevReload : public QObject {
 public:
-    DevReload(QQmlApplicationEngine *engine, std::function<void()> load, QObject *parent = nullptr)
-        : QObject(parent), m_engine(engine), m_load(std::move(load)) {}
+    DevReload(QQmlApplicationEngine *engine, std::function<void()> load, std::function<void()> refresh, QObject *parent = nullptr)
+        : QObject(parent), m_engine(engine), m_load(std::move(load)), m_refresh(std::move(refresh)) {}
 
     void reload() {
         if (m_loading) {
             return;
         }
         m_loading = true;
+        if (m_refresh) {
+            m_refresh();
+        }
         m_engine->clearComponentCache();
         m_engine->clearSingletons();
         const auto roots = m_engine->rootObjects();
@@ -108,6 +114,7 @@ protected:
 private:
     QQmlApplicationEngine *m_engine = nullptr;
     std::function<void()> m_load;
+    std::function<void()> m_refresh;
     bool m_loading = false;
 };
 
@@ -115,6 +122,7 @@ private:
 
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
+    AppSettings appSettings(QStringLiteral(CALDERA_SETTINGS_DEFAULT));
     if (QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/GeistMono-Regular.ttf")) < 0
         || QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/GeistMono-Bold.ttf")) < 0) {
         std::fprintf(stderr, "failed to load Geist Mono\n");
@@ -139,11 +147,15 @@ int main(int argc, char *argv[]) {
     LibraryModel steam;
     GameSearch igdb;
     ProtonVersions proton;
+    auto *buildInfo = new QQmlPropertyMap(&engine);
+    buildInfo->insert(QStringLiteral("version"), QStringLiteral(CALDERA_VERSION));
+    qmlRegisterSingletonInstance("Caldera", 1, 0, "BuildInfo", buildInfo);
     engine.rootContext()->setContextProperty(QStringLiteral("grid"), &grid);
     engine.rootContext()->setContextProperty(QStringLiteral("controller"), &controller);
     engine.rootContext()->setContextProperty(QStringLiteral("steam"), &steam);
     engine.rootContext()->setContextProperty(QStringLiteral("igdb"), &igdb);
     engine.rootContext()->setContextProperty(QStringLiteral("proton"), &proton);
+    engine.rootContext()->setContextProperty(QStringLiteral("appSettings"), &appSettings);
 
     QObject::connect(
         &engine,
@@ -153,7 +165,8 @@ int main(int argc, char *argv[]) {
         Qt::QueuedConnection);
 
     const auto load = [&engine] { engine.loadFromModule("Caldera", "HomeScreen"); };
-    DevReload reloader(&engine, load);
+    const auto refresh = [] { installDiskModule(QStringLiteral(CALDERA_QML_SOURCE_DIR)); };
+    DevReload reloader(&engine, load, refresh);
     if (devMode) {
         app.installEventFilter(&reloader);
     }

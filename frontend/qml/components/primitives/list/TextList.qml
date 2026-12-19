@@ -5,6 +5,8 @@ Item {
 
     property string label: ""
     property string value: ""
+    property string actionLabel: "EDIT"
+    property bool pinValue: false
     property bool editing: false
     property int cell: Config.gridSize
     property int gap: 1
@@ -32,7 +34,7 @@ Item {
         editFinished(editor.text)
     }
 
-    readonly property int rowHeight: 3 * cell + 2 * gap
+    property int rowHeight: 3 * cell + 2 * gap
 
     implicitWidth: parent ? parent.width : 0
     implicitHeight: rowHeight
@@ -92,7 +94,7 @@ Item {
             Text {
                 x: Config.blockPadding
                 width: parent.width - Config.blockPadding * 2
-                visible: !root.editing
+                visible: !root.editing && !root.pinValue
                 text: root.value
                 color: "black"
                 elide: Text.ElideRight
@@ -102,15 +104,30 @@ Item {
             }
         }
 
+        Text {
+            anchors.left: parent.left
+            anchors.leftMargin: Config.blockPadding
+            anchors.right: parent.right
+            anchors.rightMargin: Config.blockPadding
+            anchors.bottom: parent.bottom
+            visible: !root.editing && root.pinValue
+            text: root.value
+            color: "black"
+            elide: Text.ElideRight
+            font.family: Config.font
+            font.pixelSize: Config.fontSize * 2
+            font.capitalization: Font.AllUppercase
+        }
+
         Row {
-            visible: !root.editing
+            visible: !root.editing && root.actionLabel.length > 0
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             spacing: Config.margin
 
             DualSenseKeymap {
                 input: "cross"
-                label: "EDIT"
+                label: root.actionLabel
                 color: "black"
                 cell: root.cell
                 gap: root.gap

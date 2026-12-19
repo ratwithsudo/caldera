@@ -387,17 +387,28 @@ static int write_db(struct game *games, size_t count) {
             return -1;
         }
     }
+    sqlite3_exec(db, "CREATE TABLE IF NOT EXISTS removed (appid INTEGER PRIMARY KEY)", NULL, NULL, NULL);
     sqlite3_exec(db, "BEGIN", NULL, NULL, NULL);
     /* Custom games use a negative appid and are not part of the Steam scan. */
     sqlite3_exec(db, "DELETE FROM games WHERE appid > 0", NULL, NULL, NULL);
     sqlite3_stmt *stmt = NULL;
+    sqlite3_stmt *skip = NULL;
     const char *sql = "INSERT INTO games(appid, name, poster, banner, logo, studio) VALUES(?,?,?,?,?,?)";
     if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) {
         fprintf(stderr, "library db: %s\n", sqlite3_errmsg(db));
         sqlite3_close(db);
         return -1;
     }
+    sqlite3_prepare_v2(db, "SELECT 1 FROM removed WHERE appid=?", -1, &skip, NULL);
     for (size_t i = 0; i < count; ++i) {
+        if (skip != NULL) {
+            sqlite3_reset(skip);
+            sqlite3_clear_bindings(skip);
+            sqlite3_bind_int64(skip, 1, games[i].appid);
+            if (sqlite3_step(skip) == SQLITE_ROW) {
+                continue;
+            }
+        }
         sqlite3_reset(stmt);
         sqlite3_clear_bindings(stmt);
         sqlite3_bind_int64(stmt, 1, games[i].appid);
@@ -417,12 +428,14 @@ static int write_db(struct game *games, size_t count) {
         if (sqlite3_step(stmt) != SQLITE_DONE) {
             fprintf(stderr, "library db: %s\n", sqlite3_errmsg(db));
             sqlite3_finalize(stmt);
+            sqlite3_finalize(skip);
             sqlite3_exec(db, "ROLLBACK", NULL, NULL, NULL);
             sqlite3_close(db);
             return -1;
         }
     }
     sqlite3_finalize(stmt);
+    sqlite3_finalize(skip);
     sqlite3_exec(db, "COMMIT", NULL, NULL, NULL);
     sqlite3_close(db);
     return 0;
@@ -532,6 +545,27 @@ int caldera_steam_sync(void) {
         collect_library(library_path, steam, games, &count);
     }
     free(folders);
+
+    sqlite3 *removed_db = NULL;
+    if (sqlite3_open(g_db_path, &removed_db) == SQLITE_OK) {
+        sqlite3_exec(removed_db, "CREATE TABLE IF NOT EXISTS removed (appid INTEGER PRIMARY KEY)", NULL, NULL, NULL);
+        sqlite3_stmt *removed_stmt = NULL;
+        if (sqlite3_prepare_v2(removed_db, "SELECT 1 FROM removed WHERE appid=?", -1, &removed_stmt, NULL) == SQLITE_OK) {
+            size_t kept = 0;
+            for (size_t i = 0; i < count; ++i) {
+                sqlite3_reset(removed_stmt);
+                sqlite3_clear_bindings(removed_stmt);
+                sqlite3_bind_int64(removed_stmt, 1, games[i].appid);
+                if (sqlite3_step(removed_stmt) == SQLITE_ROW) {
+                    continue;
+                }
+                games[kept++] = games[i];
+            }
+            count = kept;
+        }
+        sqlite3_finalize(removed_stmt);
+    }
+    sqlite3_close(removed_db);
 
     caldera_igdb_fill(games, count, backgrounds);
     size_t background_root_len = strlen(backgrounds);
