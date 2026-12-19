@@ -12,17 +12,13 @@ permissions:
 
 jobs:
   deb:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: jurplel/install-qt-action@v4
-        with:
-          version: "6.8.2"
-          modules: qtquickcontrols2
+      - uses: actions/checkout@v7
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build pkg-config libsdl2-dev libsqlite3-dev dpkg-dev
+          sudo apt-get install -y cmake ninja-build g++ pkg-config qt6-base-dev qt6-declarative-dev libsdl2-dev libsqlite3-dev dpkg-dev
       - name: Build deb
         run: bash packaging/build-deb.sh
       - uses: actions/upload-artifact@v4
@@ -34,7 +30,7 @@ jobs:
     runs-on: ubuntu-24.04
     container: fedora:42
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install build tools
         run: |
           dnf install -y cmake ninja-build gcc-c++ rpm-build tar gzip
@@ -51,20 +47,27 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: jurplel/install-qt-action@v4
         with:
-          version: "6.8.2"
-          modules: qtquickcontrols2
+          version: "6.10.2"
+      - name: Install native deps
+        shell: bash
+        run: vcpkg install sdl2:x64-windows sqlite3:x64-windows pkgconf:x64-windows
       - name: Build exe
         shell: bash
         run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCALDERA_VERSION=0.0.1
+          export PKG_CONFIG_PATH="$VCPKG_INSTALLATION_ROOT/installed/x64-windows/lib/pkgconfig"
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCALDERA_VERSION=0.0.1 \
+            -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" \
+            -DVCPKG_TARGET_TRIPLET=x64-windows
           cmake --build build --config Release
           mkdir -p dist
           exe=$(find build -name 'caldera.exe' | head -n 1)
           cp "$exe" dist/caldera.exe
           windeployqt --release --qmldir frontend/qml dist/caldera.exe
+          cp "$VCPKG_INSTALLATION_ROOT/installed/x64-windows/bin/SDL2.dll" dist/
+          cp "$VCPKG_INSTALLATION_ROOT/installed/x64-windows/bin/sqlite3.dll" dist/
       - uses: actions/upload-artifact@v4
         with:
           name: caldera-windows
