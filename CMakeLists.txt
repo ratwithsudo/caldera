@@ -45,6 +45,7 @@ set(CALDERA_QML
     frontend/qml/modal/SearchGame.qml
     frontend/qml/modal/SetupGame.qml
     frontend/qml/keymaps/DualSenseKeymap.qml
+    frontend/qml/keymaps/PromptGlyphs.qml
     frontend/qml/keymaps/t9keypad/T9Input.qml
     frontend/qml/keymaps/t9keypad/T9Pad.qml
     frontend/qml/keymaps/t9keypad/T9Keypad.qml
@@ -62,6 +63,10 @@ set_source_files_properties(frontend/qml/Config.qml PROPERTIES
     QT_QML_SINGLETON_TYPE TRUE
     QT_RESOURCE_ALIAS Config.qml
 )
+set_source_files_properties(frontend/qml/keymaps/PromptGlyphs.qml PROPERTIES
+    QT_QML_SINGLETON_TYPE TRUE
+    QT_RESOURCE_ALIAS PromptGlyphs.qml
+)
 
 set_source_files_properties(frontend/settings.json PROPERTIES
     QT_RESOURCE_ALIAS settings.json
@@ -72,24 +77,20 @@ set_source_files_properties(assets/fonts/GeistMono-Regular.ttf PROPERTIES
 set_source_files_properties(assets/fonts/GeistMono-Bold.ttf PROPERTIES
     QT_RESOURCE_ALIAS fonts/GeistMono-Bold.ttf
 )
+set_source_files_properties(assets/fonts/promptfont.ttf PROPERTIES
+    QT_RESOURCE_ALIAS fonts/promptfont.ttf
+)
 set_source_files_properties(assets/images/ar3nuh.png PROPERTIES
     QT_RESOURCE_ALIAS images/ar3nuh.png
 )
 set_source_files_properties(assets/images/cross.png PROPERTIES
     QT_RESOURCE_ALIAS images/cross.png
 )
-file(GLOB CALDERA_P5_ALT2 CONFIGURE_DEPENDS "assets/images/keys/p5/alt2/*")
-foreach(icon ${CALDERA_P5_ALT2})
-    cmake_path(GET icon FILENAME icon_name)
-    set_source_files_properties("${icon}" PROPERTIES
-        QT_RESOURCE_ALIAS "images/keys/p5/${icon_name}"
-    )
-endforeach()
-
 qt_add_executable(caldera
     frontend/main.cpp
     frontend/bindings/GridModel.cpp
     inputcontrols/InputControls.cpp
+    inputcontrols/PadKind.cpp
     frontend/bindings/LibraryModel.cpp
     frontend/bindings/GameSearch.cpp
     frontend/bindings/ProtonVersions.cpp
@@ -125,12 +126,16 @@ qt_add_resources(caldera fonts
         frontend/settings.json
         assets/fonts/GeistMono-Regular.ttf
         assets/fonts/GeistMono-Bold.ttf
+        assets/fonts/promptfont.ttf
         assets/images/ar3nuh.png
         assets/images/cross.png
-        ${CALDERA_P5_ALT2}
 )
 
 target_link_libraries(caldera PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::QuickDialogs2 SQLite3::SQLite3 Threads::Threads PkgConfig::SDL2)
+
+include(GNUInstallDirs)
+install(TARGETS caldera RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES packaging/caldera.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 
 add_executable(grid_test
     backend/grid.c

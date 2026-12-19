@@ -87,8 +87,7 @@ QtObject {
     }
 
     function circleHeld() {
-        if (onGame)
-            stop(focusedIndex)
+        stop(-1)
     }
 
     onCountChanged: {

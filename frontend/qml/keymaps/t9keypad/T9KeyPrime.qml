@@ -47,7 +47,7 @@ Item {
 
             Text {
                 width: parent.width
-                text: root.letters
+                text: root.letters.replace(/ /g, "␣")
                 color: root.ink
                 horizontalAlignment: Text.AlignHCenter
                 font.family: Config.font

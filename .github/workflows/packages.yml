@@ -1,0 +1,84 @@
+name: packages
+
+on:
+  push:
+    branches: [master, main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  deb:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.8.2"
+          modules: qtquickcontrols2
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build pkg-config libsdl2-dev libsqlite3-dev dpkg-dev
+      - name: Build deb
+        run: bash packaging/build-deb.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: caldera-deb
+          path: dist/*.deb
+
+  rpm:
+    runs-on: ubuntu-24.04
+    container: fedora:42
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: |
+          dnf install -y cmake ninja-build gcc-c++ rpm-build tar gzip
+          dnf install -y qt6-qtbase-devel qt6-qtdeclarative-devel sdl2-compat-devel sqlite-devel pkgconf-pkg-config
+      - name: Build rpm
+        run: bash packaging/build-rpm.sh
+      - name: Check dnf can install the rpm
+        run: dnf install -y dist/caldera-*.rpm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: caldera-rpm
+          path: dist/*.rpm
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.8.2"
+          modules: qtquickcontrols2
+      - name: Build exe
+        shell: bash
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCALDERA_VERSION=0.1.0
+          cmake --build build --config Release
+          mkdir -p dist
+          exe=$(find build -name 'caldera.exe' | head -n 1)
+          cp "$exe" dist/caldera.exe
+          windeployqt --release --qmldir frontend/qml dist/caldera.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: caldera-windows
+          path: dist/
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [deb, rpm, windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/**/*

@@ -121,7 +121,7 @@ Item {
         return field === "NAME" || field === "EXECUTABLE" || field === "ARGUMENTS" || field === "SETUP FILE" || field === "DIRECTORY"
     }
 
-    readonly property int keypadHeight: 7 * cell + 6 * gap + Config.padding * 2
+    readonly property int keypadHeight: Config.keypadBlock(cell, gap)
     readonly property int rowFocusHeight: editing && textEntryAt(focusedIndex)
                                           ? 4 * cell + keypadHeight
                                           : 4 * cell + 3 * gap

@@ -55,7 +55,7 @@ Pane {
     readonly property int rowPitch: cell + gap
     readonly property int rowFocusHeight: 6 * cell + 5 * gap
     readonly property int configFocusHeight: 2 * cell + gap
-    readonly property int keypadHeight: 7 * cell + 6 * gap + Config.padding * 2
+    readonly property int keypadHeight: Config.keypadBlock(cell, gap)
     readonly property int editRowHeight: configFocusHeight + cell + keypadHeight
     readonly property int menuWindow: 5
     readonly property var protonList: {
@@ -170,6 +170,7 @@ Pane {
     }
 
     function open() {
+        steam.beginConfigEdit(gameIndex)
         proton.refresh()
         showPage(0)
         itemIndex = 0
@@ -177,6 +178,14 @@ Pane {
         backgroundFocus = savedIndex(0)
         posterFocus = savedIndex(1)
         logoFocus = savedIndex(2)
+    }
+
+    function saveAndExit() {
+        steam.saveConfigEdit()
+    }
+
+    function exitNoSave() {
+        steam.discardConfigEdit()
     }
 
     function activate() {

@@ -44,7 +44,7 @@ Rectangle {
             anchors.right: prompts.left
             anchors.rightMargin: Config.margin
             anchors.topMargin: Config.padding
-            text: root.missing ? "EXECUTABLE FILE NOT FOUND!" : (root.unpacking ? "UNPACKING" : "READY")
+            text: root.missing ? "EXE NOT SET" : (root.unpacking ? "UNPACKING" : "READY")
             color: root.armed ? Config.colorBackground : (root.ink === Config.colorBackground ? Config.colorBackground : Config.colorInactive)
             font.family: Config.font
             font.pixelSize: Config.fontSize
@@ -84,7 +84,7 @@ Rectangle {
             DualSenseKeymap {
                 visible: root.playing && !root.unpacking && !root.missing
                 input: "circle"
-                label: "HOLD QUIT"
+                label: "HOLD KILL"
                 color: root.armed ? Config.colorBackground : Config.colorInactive
             }
             DualSenseKeymap {

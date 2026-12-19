@@ -22,7 +22,7 @@ Item {
         { digit: "5", letters: "JKL" },
         { digit: "6", letters: "MNO" },
         { digit: "7", letters: "PQRS" },
-        { digit: "8", letters: "TUV" },
+        { digit: "8", letters: "TUV " },
         { digit: "9", letters: "WXYZ" }
     ]
 
@@ -41,12 +41,7 @@ Item {
     }
 
     function slotLetter(letters, slot) {
-        const chars = []
-        for (let i = 0; i < letters.length; ++i) {
-            if (letters[i] !== " ")
-                chars.push(letters[i])
-        }
-        return slot < chars.length ? chars[slot] : ""
+        return slot < letters.length ? letters[slot] : ""
     }
 
     function highlightedLetters() {
@@ -107,10 +102,8 @@ Item {
 
     function letterList(letters) {
         const chars = []
-        for (let i = 0; i < letters.length; ++i) {
-            if (letters[i] !== " ")
-                chars.push(letters[i])
-        }
+        for (let i = 0; i < letters.length; ++i)
+            chars.push(letters[i])
         return chars
     }
 

@@ -938,21 +938,88 @@ static pid_t live_game(long long appid, const char *executable) {
     return live;
 }
 
-static void kill_children(pid_t parent) {
+static int proc_comm(pid_t pid, char *out, size_t out_len) {
+    char path[64];
+    FILE *file;
+    size_t length;
+    if (out_len == 0) {
+        return -1;
+    }
+    out[0] = '\0';
+    snprintf(path, sizeof path, "/proc/%d/comm", (int)pid);
+    file = fopen(path, "r");
+    if (file == NULL) {
+        return -1;
+    }
+    if (fgets(out, (int)out_len, file) == NULL) {
+        fclose(file);
+        return -1;
+    }
+    fclose(file);
+    length = strlen(out);
+    if (length > 0 && out[length - 1] == '\n') {
+        out[length - 1] = '\0';
+    }
+    return 0;
+}
+
+static int protected_pid(pid_t pid) {
+    pid_t self = getpid();
+    if (pid <= 1 || pid == self) {
+        return 1;
+    }
+    if (getpgid(pid) == getpgid(self)) {
+        return 1;
+    }
+    return 0;
+}
+
+static int steam_client_pid(pid_t pid) {
+    char comm[64];
+    if (proc_comm(pid, comm, sizeof comm) != 0) {
+        return 0;
+    }
+    return strcmp(comm, "steam") == 0 || strcmp(comm, "steamwebhelper") == 0;
+}
+
+static void kill_pid(pid_t pid) {
+    if (pid <= 1 || protected_pid(pid) || steam_client_pid(pid) || !proc_alive(pid)) {
+        return;
+    }
+    kill(pid, SIGKILL);
+}
+
+static pid_t parent_pid(pid_t pid) {
+    char path[64];
+    char statbuf[256];
+    FILE *file;
+    pid_t ppid = 0;
+    snprintf(path, sizeof path, "/proc/%d/stat", (int)pid);
+    file = fopen(path, "r");
+    if (file == NULL) {
+        return 0;
+    }
+    if (fgets(statbuf, sizeof statbuf, file) != NULL) {
+        char *close = strrchr(statbuf, ')');
+        if (close != NULL) {
+            sscanf(close + 2, "%*c %d", &ppid);
+        }
+    }
+    fclose(file);
+    return ppid;
+}
+
+static void kill_descendants(pid_t parent) {
     DIR *directory = opendir("/proc");
     struct dirent *entry;
-    if (directory == NULL || parent <= 0) {
+    if (directory == NULL || parent <= 1) {
         if (directory != NULL) {
             closedir(directory);
         }
         return;
     }
     while ((entry = readdir(directory)) != NULL) {
-        char path[64];
-        char statbuf[256];
-        FILE *file;
         pid_t pid;
-        pid_t ppid = 0;
         char *end = NULL;
         if (!isdigit((unsigned char)entry->d_name[0])) {
             continue;
@@ -961,24 +1028,126 @@ static void kill_children(pid_t parent) {
         if (end == NULL || *end != '\0' || pid == parent) {
             continue;
         }
-        snprintf(path, sizeof path, "/proc/%d/stat", (int)pid);
-        file = fopen(path, "r");
-        if (file == NULL) {
-            continue;
-        }
-        if (fgets(statbuf, sizeof statbuf, file) != NULL) {
-            char *close = strrchr(statbuf, ')');
-            if (close != NULL) {
-                sscanf(close + 2, "%*c %d", &ppid);
-            }
-        }
-        fclose(file);
-        if (ppid == parent) {
-            kill_children(pid);
-            kill(pid, SIGTERM);
+        if (parent_pid(pid) == parent) {
+            kill_descendants(pid);
+            kill_pid(pid);
         }
     }
     closedir(directory);
+}
+
+static void kill_session(pid_t sid) {
+    DIR *directory;
+    struct dirent *entry;
+    pid_t members[512];
+    size_t count = 0;
+    if (sid <= 1) {
+        return;
+    }
+    directory = opendir("/proc");
+    if (directory == NULL) {
+        return;
+    }
+    while ((entry = readdir(directory)) != NULL && count < sizeof members / sizeof members[0]) {
+        pid_t pid;
+        char *end = NULL;
+        if (!isdigit((unsigned char)entry->d_name[0])) {
+            continue;
+        }
+        pid = (pid_t)strtol(entry->d_name, &end, 10);
+        if (end == NULL || *end != '\0') {
+            continue;
+        }
+        if (getsid(pid) == sid) {
+            members[count++] = pid;
+        }
+    }
+    closedir(directory);
+    for (size_t i = 0; i < count; ++i) {
+        kill_descendants(members[i]);
+    }
+    for (size_t i = 0; i < count; ++i) {
+        kill_pid(members[i]);
+    }
+}
+
+static int environ_has_appid(pid_t pid, long long appid) {
+    char path[64];
+    char buffer[65536];
+    char steam_app[48];
+    char steam_game[48];
+    FILE *file;
+    size_t bytes;
+    size_t index = 0;
+    if (appid == 0) {
+        return 0;
+    }
+    snprintf(path, sizeof path, "/proc/%d/environ", (int)pid);
+    file = fopen(path, "rb");
+    if (file == NULL) {
+        return 0;
+    }
+    bytes = fread(buffer, 1, sizeof buffer, file);
+    fclose(file);
+    snprintf(steam_app, sizeof steam_app, "SteamAppId=%lld", appid);
+    snprintf(steam_game, sizeof steam_game, "SteamGameId=%lld", appid);
+    while (index < bytes) {
+        size_t end = index;
+        while (end < bytes && buffer[end] != '\0') {
+            ++end;
+        }
+        if ((end - index == strlen(steam_app) && memcmp(buffer + index, steam_app, end - index) == 0) ||
+            (end - index == strlen(steam_game) && memcmp(buffer + index, steam_game, end - index) == 0)) {
+            return 1;
+        }
+        if (end >= bytes) {
+            break;
+        }
+        index = end + 1;
+    }
+    return 0;
+}
+
+static void kill_appid_processes(long long appid) {
+    DIR *directory = opendir("/proc");
+    struct dirent *entry;
+    if (directory == NULL || appid == 0) {
+        if (directory != NULL) {
+            closedir(directory);
+        }
+        return;
+    }
+    while ((entry = readdir(directory)) != NULL) {
+        pid_t pid;
+        char *end = NULL;
+        if (!isdigit((unsigned char)entry->d_name[0])) {
+            continue;
+        }
+        pid = (pid_t)strtol(entry->d_name, &end, 10);
+        if (end == NULL || *end != '\0') {
+            continue;
+        }
+        if (environ_has_appid(pid, appid)) {
+            kill_descendants(pid);
+            kill_pid(pid);
+        }
+    }
+    closedir(directory);
+}
+
+static int another_game_running(long long appid, const char *executable) {
+    for (size_t i = 0; i < sizeof tracked / sizeof tracked[0]; ++i) {
+        if (tracked[i].appid == 0 && tracked[i].executable[0] == '\0') {
+            continue;
+        }
+        if (same_game(&tracked[i], appid, executable)) {
+            continue;
+        }
+        if (live_game(tracked[i].appid, tracked[i].executable) > 0) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 int caldera_game_running(long long appid, const char *executable) {
@@ -987,18 +1156,26 @@ int caldera_game_running(long long appid, const char *executable) {
 
 int caldera_game_stop(long long appid, const char *executable) {
     pid_t live = live_game(appid, executable);
+    pid_t sid;
+    pid_t self_sid;
     struct tracked_launch *slot;
     if (live <= 0) {
         return -1;
     }
-    kill_children(live);
-    killpg(live, SIGTERM);
-    kill(live, SIGTERM);
+    sid = getsid(live);
+    self_sid = getsid(0);
+    if (sid > 1 && sid != self_sid && !steam_client_pid(sid)) {
+        kill_session(sid);
+    } else {
+        kill_descendants(live);
+        kill_pid(live);
+    }
+    kill_appid_processes(appid);
     slot = track_slot(appid, executable, 0);
     if (slot != NULL) {
         memset(slot, 0, sizeof *slot);
     }
-    fprintf(stderr, "launch: stopped %lld\n", appid);
+    fprintf(stderr, "launch: killed %lld\n", appid);
     return 0;
 }
 
@@ -1011,6 +1188,10 @@ int caldera_launch_steam(long long appid) {
     }
     if (hold_existing(appid, NULL)) {
         return 0;
+    }
+    if (another_game_running(appid, NULL)) {
+        fprintf(stderr, "launch: another game is running\n");
+        return -1;
     }
     steam_root(root, sizeof root);
     if (find_steam_bin(root, bin, sizeof bin) != 0) {
@@ -1394,6 +1575,10 @@ int caldera_launch_custom(const char *executable, const char *proton, const char
     }
     if (hold_existing(appid, executable)) {
         return 0;
+    }
+    if (another_game_running(appid, executable)) {
+        fprintf(stderr, "launch: another game is running\n");
+        return -1;
     }
     extra_count = split_arguments(arguments, extra, 32);
     if (extra_count < 0) {

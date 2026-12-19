@@ -13,5 +13,8 @@
   "igdb": {
     "clientId": "",
     "clientSecret": ""
+  },
+  "beta": {
+    "devGrid": true
   }
 }

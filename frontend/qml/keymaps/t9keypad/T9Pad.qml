@@ -20,8 +20,9 @@ Item {
     readonly property int padWidth: gridWidth + sideSpace * 2
     readonly property int padHeight: 7 * cell + 6 * gap + inset * 2
 
+    visible: !controller.keyboard
     implicitWidth: padWidth
-    implicitHeight: padHeight
+    implicitHeight: controller.keyboard ? 0 : padHeight
     width: implicitWidth
     height: implicitHeight
 

@@ -70,7 +70,7 @@ Item {
 
     T9Pad {
         id: pad
-        visible: root.listening
+        visible: root.listening && !controller.keyboard
         y: root.textHeight + root.cell
         highlighted: entry.highlighted
         hints: entry.hints

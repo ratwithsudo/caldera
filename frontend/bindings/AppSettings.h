@@ -16,6 +16,7 @@ class AppSettings : public QObject {
     Q_PROPERTY(QString proton READ proton WRITE setProton NOTIFY protonChanged)
     Q_PROPERTY(QString igdbClientId READ igdbClientId WRITE setIgdbClientId NOTIFY igdbClientIdChanged)
     Q_PROPERTY(QString igdbClientSecret READ igdbClientSecret WRITE setIgdbClientSecret NOTIFY igdbClientSecretChanged)
+    Q_PROPERTY(bool devGrid READ devGrid WRITE setDevGrid NOTIFY devGridChanged)
 
 public:
     explicit AppSettings(QString defaultsPath, QObject *parent = nullptr);
@@ -38,6 +39,8 @@ public:
     void setIgdbClientId(const QString &igdbClientId);
     QString igdbClientSecret() const;
     void setIgdbClientSecret(const QString &igdbClientSecret);
+    bool devGrid() const;
+    void setDevGrid(bool devGrid);
     Q_INVOKABLE void beginEdit();
     Q_INVOKABLE void save();
     Q_INVOKABLE void discard();
@@ -52,6 +55,7 @@ signals:
     void protonChanged();
     void igdbClientIdChanged();
     void igdbClientSecretChanged();
+    void devGridChanged();
 
 private:
     QJsonObject readObject(const QString &path) const;
@@ -73,6 +77,7 @@ private:
     QString m_proton;
     QString m_igdbClientId;
     QString m_igdbClientSecret;
+    bool m_devGrid = true;
     bool m_committedFullscreen = false;
     int m_committedGridSize = 50;
     int m_committedFontSize = 14;
@@ -82,6 +87,7 @@ private:
     QString m_committedProton;
     QString m_committedIgdbClientId;
     QString m_committedIgdbClientSecret;
+    bool m_committedDevGrid = true;
 };
 
 #endif

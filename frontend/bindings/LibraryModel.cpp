@@ -416,6 +416,11 @@ bool LibraryModel::removeGame(int index) {
         m_artAppid = 0;
         m_artIgdb = 0;
     }
+    if (m_configEditing && m_configAppid == appid) {
+        m_configEditing = false;
+        m_configAppid = 0;
+        m_configImported.clear();
+    }
     m_pending.remove(appid);
     removeAppImages(appid);
     reload();
@@ -783,6 +788,15 @@ bool LibraryModel::running(int index) const {
     return caldera_game_running(game->appid, executable.constData()) != 0;
 }
 
+bool LibraryModel::anyRunning() const {
+    for (int index = 0; index < m_games.size(); ++index) {
+        if (running(index)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool LibraryModel::stop(int index) {
     const Entry *game = entry(index);
     if (game == nullptr) {
@@ -792,9 +806,22 @@ bool LibraryModel::stop(int index) {
     return caldera_game_stop(game->appid, executable.constData()) == 0;
 }
 
+bool LibraryModel::stopRunning() {
+    bool stopped = false;
+    for (int index = 0; index < m_games.size(); ++index) {
+        if (running(index) && stop(index)) {
+            stopped = true;
+        }
+    }
+    return stopped;
+}
+
 bool LibraryModel::play(int index) {
     const Entry *game = entry(index);
     if (game == nullptr) {
+        return false;
+    }
+    if (anyRunning() && !running(index)) {
         return false;
     }
     if (game->appid > 0) {
@@ -824,6 +851,52 @@ const LibraryModel::Entry *LibraryModel::entry(int index) const {
     return &m_games.at(index);
 }
 
+LibraryModel::Entry *LibraryModel::mutableEntry(int index) {
+    if (index < 0 || index >= m_games.size()) {
+        return nullptr;
+    }
+    return &m_games[index];
+}
+
+bool LibraryModel::configEditing(int index) const {
+    const Entry *game = entry(index);
+    return m_configEditing && game != nullptr && game->appid == m_configAppid;
+}
+
+bool LibraryModel::writeGame(const Entry &game) {
+    sqlite3 *db = nullptr;
+    const QByteArray dbUtf8 = QString::fromUtf8(caldera_library_db_path()).toUtf8();
+    if (sqlite3_open(dbUtf8.constData(), &db) != SQLITE_OK) {
+        sqlite3_close(db);
+        return false;
+    }
+    sqlite3_stmt *update = nullptr;
+    bool ok = sqlite3_prepare_v2(db,
+                                 "UPDATE games SET name=?, executable=?, proton=?, arguments=?, poster=?, banner=?, logo=? WHERE appid=?",
+                                 -1, &update, nullptr) == SQLITE_OK;
+    if (ok) {
+        const QByteArray name = game.name.toUtf8();
+        const QByteArray executable = game.executable.toUtf8();
+        const QByteArray proton = game.proton.toUtf8();
+        const QByteArray arguments = game.arguments.toUtf8();
+        const QByteArray poster = game.poster.toUtf8();
+        const QByteArray banner = game.banner.toUtf8();
+        const QByteArray logo = game.logo.toUtf8();
+        sqlite3_bind_text(update, 1, name.constData(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(update, 2, executable.constData(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(update, 3, proton.constData(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(update, 4, arguments.constData(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(update, 5, poster.constData(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(update, 6, banner.constData(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(update, 7, logo.constData(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_int64(update, 8, game.appid);
+        ok = sqlite3_step(update) == SQLITE_DONE;
+    }
+    sqlite3_finalize(update);
+    sqlite3_close(db);
+    return ok;
+}
+
 QUrl LibraryModel::fileUrl(const QString &path) {
     if (path.isEmpty()) {
         return {};
@@ -851,8 +924,68 @@ QString LibraryModel::arguments(int index) const {
     return game == nullptr ? QString() : game->arguments;
 }
 
-bool LibraryModel::setGameText(int index, const QString &column, const QString &value) {
+void LibraryModel::beginConfigEdit(int index) {
+    if (m_configEditing) {
+        discardConfigEdit();
+    }
     const Entry *game = entry(index);
+    if (game == nullptr) {
+        return;
+    }
+    m_configEditing = true;
+    m_configAppid = game->appid;
+    m_configSnapshot = *game;
+    m_configImported.clear();
+}
+
+bool LibraryModel::saveConfigEdit() {
+    if (!m_configEditing) {
+        return false;
+    }
+    int index = -1;
+    for (int i = 0; i < m_games.size(); ++i) {
+        if (m_games.at(i).appid == m_configAppid) {
+            index = i;
+            break;
+        }
+    }
+    const Entry *game = entry(index);
+    if (game == nullptr || !writeGame(*game)) {
+        return false;
+    }
+    m_configEditing = false;
+    m_configAppid = 0;
+    m_configImported.clear();
+    reload();
+    return true;
+}
+
+void LibraryModel::discardConfigEdit() {
+    if (!m_configEditing) {
+        return;
+    }
+    for (const QString &path : m_configImported) {
+        QFile::remove(path);
+    }
+    m_configImported.clear();
+    for (int i = 0; i < m_games.size(); ++i) {
+        if (m_games.at(i).appid != m_configAppid) {
+            continue;
+        }
+        m_games[i] = m_configSnapshot;
+        emit bannerChanged(i);
+        emit posterChanged(i);
+        emit logoChanged(i);
+        break;
+    }
+    m_configEditing = false;
+    m_configAppid = 0;
+    emit imagesChanged();
+    emit libraryChanged();
+}
+
+bool LibraryModel::setGameText(int index, const QString &column, const QString &value) {
+    Entry *game = mutableEntry(index);
     if (game == nullptr) {
         return false;
     }
@@ -867,6 +1000,19 @@ bool LibraryModel::setGameText(int index, const QString &column, const QString &
     }
     if (!known) {
         return false;
+    }
+    if (configEditing(index)) {
+        if (column == QLatin1String("name")) {
+            game->name = value;
+        } else if (column == QLatin1String("executable")) {
+            game->executable = value;
+        } else if (column == QLatin1String("proton")) {
+            game->proton = value;
+        } else {
+            game->arguments = value;
+        }
+        emit libraryChanged();
+        return true;
     }
     sqlite3 *db = nullptr;
     const QByteArray dbUtf8 = QString::fromUtf8(caldera_library_db_path()).toUtf8();
@@ -953,19 +1099,21 @@ bool LibraryModel::selectPath(int index, int image, const QVector<QString> &imag
     if (game.*field == path) {
         return true;
     }
-    char sql[64];
-    snprintf(sql, sizeof sql, "UPDATE games SET %s = ? WHERE appid = ?", column);
-    sqlite3 *db = nullptr;
-    if (sqlite3_open(caldera_library_db_path(), &db) == SQLITE_OK) {
-        sqlite3_stmt *stmt = nullptr;
-        if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) == SQLITE_OK) {
-            const QByteArray utf8 = path.toUtf8();
-            sqlite3_bind_text(stmt, 1, utf8.constData(), -1, SQLITE_TRANSIENT);
-            sqlite3_bind_int64(stmt, 2, game.appid);
-            sqlite3_step(stmt);
-            sqlite3_finalize(stmt);
+    if (!configEditing(index)) {
+        char sql[64];
+        snprintf(sql, sizeof sql, "UPDATE games SET %s = ? WHERE appid = ?", column);
+        sqlite3 *db = nullptr;
+        if (sqlite3_open(caldera_library_db_path(), &db) == SQLITE_OK) {
+            sqlite3_stmt *stmt = nullptr;
+            if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) == SQLITE_OK) {
+                const QByteArray utf8 = path.toUtf8();
+                sqlite3_bind_text(stmt, 1, utf8.constData(), -1, SQLITE_TRANSIENT);
+                sqlite3_bind_int64(stmt, 2, game.appid);
+                sqlite3_step(stmt);
+                sqlite3_finalize(stmt);
+            }
+            sqlite3_close(db);
         }
-        sqlite3_close(db);
     }
     game.*field = path;
     emit (this->*changed)(index);
@@ -1008,6 +1156,9 @@ bool LibraryModel::addBackground(int index, const QUrl &url) {
         return false;
     }
     m_games[index].backgrounds.append(path);
+    if (configEditing(index)) {
+        m_configImported.append(path);
+    }
     emit imagesChanged();
     selectBackground(index, m_games[index].backgrounds.size() - 1);
     return true;
@@ -1055,6 +1206,9 @@ bool LibraryModel::addPoster(int index, const QUrl &url) {
         return false;
     }
     m_games[index].posters.append(path);
+    if (configEditing(index)) {
+        m_configImported.append(path);
+    }
     emit imagesChanged();
     selectPoster(index, m_games[index].posters.size() - 1);
     return true;
@@ -1103,6 +1257,9 @@ bool LibraryModel::addLogo(int index, const QUrl &url) {
     }
     trimLogo(path);
     m_games[index].logos.append(path);
+    if (configEditing(index)) {
+        m_configImported.append(path);
+    }
     emit imagesChanged();
     selectLogo(index, m_games[index].logos.size() - 1);
     return true;

@@ -99,10 +99,13 @@ int compareKeys(const QList<int> &a, const QList<int> &b) {
 QString ProtonVersions::latest() const {
     QString best;
     QList<int> bestKey;
-    bool bestExperimental = false;
+    int bestRank = -1;
     const QRegularExpression digits(QStringLiteral("(\\d+)"));
     for (const QString &name : m_names) {
+        const bool ge = name.contains(QStringLiteral("GE-Proton"), Qt::CaseInsensitive)
+            || name.contains(QStringLiteral("Proton-GE"), Qt::CaseInsensitive);
         const bool experimental = name.contains(QStringLiteral("Experimental"), Qt::CaseInsensitive);
+        const int rank = ge ? 2 : experimental ? 1 : 0;
         QList<int> key;
         auto it = digits.globalMatch(name);
         while (it.hasNext()) {
@@ -110,16 +113,16 @@ QString ProtonVersions::latest() const {
         }
         const int keyCmp = compareKeys(key, bestKey);
         const bool better = best.isEmpty()
-            || (experimental && !bestExperimental)
-            || (experimental == bestExperimental && keyCmp > 0)
-            || (experimental == bestExperimental && keyCmp == 0
+            || rank > bestRank
+            || (rank == bestRank && keyCmp > 0)
+            || (rank == bestRank && keyCmp == 0
                 && name.compare(best, Qt::CaseInsensitive) > 0);
         if (!better) {
             continue;
         }
         best = name;
         bestKey = key;
-        bestExperimental = experimental;
+        bestRank = rank;
     }
     return best;
 }

@@ -50,8 +50,8 @@ QString installDiskModule(const QString &sourceRoot) {
             std::fprintf(stderr, "QML dev mode: could not link %s\n", qPrintable(fileName));
             continue;
         }
-        if (typeName == QLatin1String("Config")) {
-            qmldir << "singleton Config 1.0 Config.qml\n";
+        if (typeName == QLatin1String("Config") || typeName == QLatin1String("PromptGlyphs")) {
+            qmldir << "singleton " << typeName << " 1.0 " << fileName << "\n";
         } else {
             qmldir << typeName << " 1.0 " << fileName << "\n";
         }
@@ -126,6 +126,9 @@ int main(int argc, char *argv[]) {
     if (QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/GeistMono-Regular.ttf")) < 0
         || QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/GeistMono-Bold.ttf")) < 0) {
         std::fprintf(stderr, "failed to load Geist Mono\n");
+    }
+    if (QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/promptfont.ttf")) < 0) {
+        std::fprintf(stderr, "failed to load PromptFont\n");
     }
 
     const bool devMode = devModeFromConfig();

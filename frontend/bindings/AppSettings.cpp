@@ -219,6 +219,21 @@ void AppSettings::setIgdbClientSecret(const QString &igdbClientSecret) {
     emit igdbClientSecretChanged();
 }
 
+bool AppSettings::devGrid() const {
+    return m_devGrid;
+}
+
+void AppSettings::setDevGrid(bool devGrid) {
+    if (m_devGrid == devGrid) {
+        return;
+    }
+    QJsonObject beta = m_values.value(QStringLiteral("beta")).toObject();
+    beta.insert(QStringLiteral("devGrid"), devGrid);
+    m_values.insert(QStringLiteral("beta"), beta);
+    m_devGrid = devGrid;
+    emit devGridChanged();
+}
+
 void AppSettings::beginEdit() {
     m_committed = m_values;
     m_committedFullscreen = m_fullscreen;
@@ -230,6 +245,7 @@ void AppSettings::beginEdit() {
     m_committedProton = m_proton;
     m_committedIgdbClientId = m_igdbClientId;
     m_committedIgdbClientSecret = m_igdbClientSecret;
+    m_committedDevGrid = m_devGrid;
 }
 
 void AppSettings::save() {
@@ -247,6 +263,7 @@ void AppSettings::discard() {
     const bool protonChangedNow = m_proton != m_committedProton;
     const bool clientIdChangedNow = m_igdbClientId != m_committedIgdbClientId;
     const bool clientSecretChangedNow = m_igdbClientSecret != m_committedIgdbClientSecret;
+    const bool devGridChangedNow = m_devGrid != m_committedDevGrid;
     m_values = m_committed;
     m_fullscreen = m_committedFullscreen;
     m_gridSize = m_committedGridSize;
@@ -257,6 +274,7 @@ void AppSettings::discard() {
     m_proton = m_committedProton;
     m_igdbClientId = m_committedIgdbClientId;
     m_igdbClientSecret = m_committedIgdbClientSecret;
+    m_devGrid = m_committedDevGrid;
     if (fullscreenChangedNow) {
         emit fullscreenChanged();
     }
@@ -284,6 +302,9 @@ void AppSettings::discard() {
     if (clientSecretChangedNow) {
         emit igdbClientSecretChanged();
     }
+    if (devGridChangedNow) {
+        emit devGridChanged();
+    }
 }
 
 void AppSettings::applyValues(const QJsonObject &values) {
@@ -300,6 +321,8 @@ void AppSettings::applyValues(const QJsonObject &values) {
     const QJsonObject igdb = m_values.value(QStringLiteral("igdb")).toObject();
     m_igdbClientId = igdb.value(QStringLiteral("clientId")).toString();
     m_igdbClientSecret = igdb.value(QStringLiteral("clientSecret")).toString();
+    const QJsonObject beta = m_values.value(QStringLiteral("beta")).toObject();
+    m_devGrid = beta.value(QStringLiteral("devGrid")).toBool(true);
 }
 
 QJsonObject AppSettings::readObject(const QString &path) const {

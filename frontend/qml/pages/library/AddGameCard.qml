@@ -49,7 +49,7 @@ Pane {
     readonly property int gameRowHeight: 3 * cell + 2 * gap
     readonly property int posterWidth: 2 * cell + gap
     readonly property int pathRowHeight: 3 * cell + 2 * gap
-    readonly property int keypadHeight: 7 * cell + 6 * gap + Config.padding * 2
+    readonly property int keypadHeight: Config.keypadBlock(cell, gap)
     readonly property int editRowHeight: pathRowHeight + cell + keypadHeight
     readonly property int menuWindow: 5
     readonly property int dropRowHeight: {

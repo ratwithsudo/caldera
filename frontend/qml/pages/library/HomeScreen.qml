@@ -78,6 +78,16 @@ Window {
         showLibrary("gameConfig")
     }
 
+    function saveAndExitConfig() {
+        config.saveAndExit()
+        showFront()
+    }
+
+    function exitConfigNoSave() {
+        config.exitNoSave()
+        showFront()
+    }
+
     function showAddGame() {
         addGame.open()
         showLibrary("addGame")
@@ -105,6 +115,28 @@ Window {
     function saveAndExitSettings() {
         settings.saveAndExit()
         closeSettings()
+    }
+
+    function commitTyping() {
+        if (page === "settings" && settings.editingEntry) {
+            settings.editingEntry = false
+            return true
+        }
+        if (page === "setup" && setup.editing) {
+            setup.stopEdit()
+            return true
+        }
+        if (page === "addGame" && addGame.typing) {
+            addGame.editingText = false
+            addGame.editingPath = false
+            return true
+        }
+        if (page === "gameConfig" && config.typing) {
+            config.editingPath = false
+            config.editingText = false
+            return true
+        }
+        return false
     }
 
     function localPath(fileUrl) {
@@ -207,7 +239,7 @@ Window {
         id: devGrid
         anchors.fill: parent
         anchors.margins: Config.margin
-        visible: Config.devMode
+        visible: Config.devGrid
         enabled: false
         z: 100
     }
@@ -302,11 +334,11 @@ Window {
                 anchors.fill: parent
                 cell: devGrid.cell
                 gap: devGrid.gap
-                ready: browse.onGame && !browse.needsUnpack
+                ready: browse.onGame && !browse.needsUnpack && (!steam.anyRunning() || steam.running(browse.focusedIndex))
                 missing: browse.needsUnpack && !unpacking
                 playing: {
                     root.progressTick
-                    return browse.onGame && steam.running(browse.focusedIndex)
+                    return browse.onGame && steam.anyRunning()
                 }
                 unpacking: {
                     root.progressTick
@@ -670,7 +702,12 @@ Window {
             root.push("setup")
         }
         function onPickExe() { exeDialog.open() }
-        function onStop(index) { steam.stop(index) }
+        function onStop(index) {
+            if (index < 0)
+                steam.stopRunning()
+            else
+                steam.stop(index)
+        }
     }
 
     Connections {
@@ -774,7 +811,7 @@ Window {
                 }
                 if (config.cancelChange() || config.cancelDrop() || config.cancelDelete())
                     return
-                root.showFront()
+                root.saveAndExitConfig()
                 return
             }
             if (root.page === "search")
@@ -825,6 +862,8 @@ Window {
                 browse.triangle()
         }
         function onCross() {
+            if (controller.keyboard && root.commitTyping())
+                return
             if (root.optionsOpen) {
                 optionsPanel.activate()
                 return
@@ -987,7 +1026,7 @@ Window {
                 if (config.changing)
                     config.moveImage(-1)
                 else if (!config.itemChanging)
-                    root.showFront()
+                    root.exitConfigNoSave()
                 return
             }
             if (root.page === "gameFront")

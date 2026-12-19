@@ -18,10 +18,11 @@ Pane {
     property var textFace: function(face) {}
     property var textEdit: function(action) {}
     property var textCircle: function() {}
-    readonly property var pageNames: ["DISPLAY", "DEFAULTS"]
+    readonly property var pageNames: ["DISPLAY", "DEFAULTS", "BETA"]
     readonly property var pageItems: [
         ["FULLSCREEN", "GRID SIZE", "FONT SIZE", "ANIMATION DURATION", "ANIMATION DELAY"],
-        ["GAME FOLDER", "PROTON", "CLIENT ID", "CLIENT SECRET"]
+        ["GAME FOLDER", "PROTON"],
+        ["DEV GRID", "CLIENT ID", "CLIENT SECRET"]
     ]
     readonly property var protonList: {
         var names = []
@@ -49,9 +50,9 @@ Pane {
     readonly property int listY: 2 * (cell + gap)
     readonly property int listWidth: 20 * cell + 19 * gap
     readonly property bool onFolder: pageIndex === 1 && itemIndex === 0
-    readonly property bool onIgdb: pageIndex === 1 && itemIndex >= 2
+    readonly property bool onIgdb: pageIndex === 2 && itemIndex >= 1
     readonly property bool onEntry: onFolder || onIgdb
-    readonly property int padHeight: 7 * cell + 6 * gap + Config.padding * 2
+    readonly property int padHeight: Config.keypadBlock(cell, gap)
     readonly property int menuWindow: 5
     readonly property int dropRowHeight: {
         var shown = Math.min(menuWindow, protonChoices.length)
@@ -180,9 +181,9 @@ Pane {
     }
 
     function setEntryValue(text) {
-        if (pageIndex === 1 && itemIndex === 2)
+        if (pageIndex === 2 && itemIndex === 1)
             appSettings.igdbClientId = text
-        else if (pageIndex === 1 && itemIndex === 3)
+        else if (pageIndex === 2 && itemIndex === 2)
             appSettings.igdbClientSecret = text
         else
             appSettings.gameFolder = text
@@ -268,6 +269,8 @@ Pane {
             return
         if (pageIndex === 0 && itemIndex === 0)
             appSettings.fullscreen = !appSettings.fullscreen
+        else if (pageIndex === 2 && itemIndex === 0)
+            appSettings.devGrid = !appSettings.devGrid
         else if (onEntry)
             openKeypad()
         else if (pageIndex === 1 && itemIndex === 1)
@@ -295,9 +298,9 @@ Pane {
         Item {
             property int index: 0
             property bool focused: false
-            readonly property bool toggle: root.pageIndex === 0 && index === 0
-            readonly property bool slider: root.pageIndex === 0 && index >= 1 && index <= 4
-            readonly property bool entry: root.pageIndex === 1 && (index === 0 || index >= 2)
+            readonly property bool toggle: (root.pageIndex === 0 && index === 0) || (root.pageIndex === 2 && index === 0)
+            readonly property bool slider: root.pageIndex === 0 && index >= 1
+            readonly property bool entry: (root.pageIndex === 1 && index === 0) || (root.pageIndex === 2 && index >= 1)
             readonly property bool drop: root.pageIndex === 1 && index === 1
 
             width: parent ? parent.width : root.listWidth
@@ -318,13 +321,13 @@ Pane {
                 anchors.fill: parent
                 visible: parent.entry
                 label: root.currentItems[parent.index] || ""
-                value: parent.index === 2 ? appSettings.igdbClientId
-                       : parent.index === 3 ? appSettings.igdbClientSecret
+                value: root.pageIndex === 2 && parent.index === 1 ? appSettings.igdbClientId
+                       : root.pageIndex === 2 && parent.index === 2 ? appSettings.igdbClientSecret
                        : appSettings.gameFolder
                 focused: parent.focused
                 editing: root.editingEntry && parent.focused
-                secret: parent.index >= 2
-                prompts: parent.index >= 2
+                secret: root.pageIndex === 2 && parent.index >= 1
+                prompts: root.pageIndex === 2 && parent.index >= 1
                          ? [{ input: "triangle", label: "PASTE" }, { input: "cross", label: "OPEN KEYPAD" }]
                          : [{ input: "square", label: "CHOOSE DIRECTORY" }, { input: "triangle", label: "PASTE" }, { input: "cross", label: "OPEN KEYPAD" }]
                 cell: root.cell
@@ -357,8 +360,8 @@ Pane {
             ToggleList {
                 anchors.fill: parent
                 visible: parent.toggle
-                label: "FULLSCREEN"
-                value: appSettings.fullscreen
+                label: root.currentItems[parent.index] || ""
+                value: root.pageIndex === 2 ? appSettings.devGrid : appSettings.fullscreen
                 focused: parent.focused
                 cell: root.cell
                 gap: root.gap

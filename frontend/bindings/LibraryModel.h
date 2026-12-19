@@ -5,6 +5,7 @@
 #include <QHash>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
 #include <QUrl>
 #include <QVector>
@@ -22,6 +23,9 @@ public:
     Q_INVOKABLE QString protonName(int index) const;
     Q_INVOKABLE QString arguments(int index) const;
     Q_INVOKABLE bool setGameText(int index, const QString &column, const QString &value);
+    Q_INVOKABLE void beginConfigEdit(int index);
+    Q_INVOKABLE bool saveConfigEdit();
+    Q_INVOKABLE void discardConfigEdit();
     Q_INVOKABLE QString clipboardText() const;
     Q_INVOKABLE QUrl poster(int index) const;
     Q_INVOKABLE QUrl banner(int index) const;
@@ -56,7 +60,9 @@ public:
     Q_INVOKABLE void finishInstalls();
     Q_INVOKABLE bool play(int index);
     Q_INVOKABLE bool running(int index) const;
+    Q_INVOKABLE bool anyRunning() const;
     Q_INVOKABLE bool stop(int index);
+    Q_INVOKABLE bool stopRunning();
 
 signals:
     void libraryChanged();
@@ -86,6 +92,9 @@ private:
     QString importImage(qint64 appid, const QString &folder, const QUrl &url) const;
 
     const Entry *entry(int index) const;
+    Entry *mutableEntry(int index);
+    bool configEditing(int index) const;
+    bool writeGame(const Entry &game);
     static QUrl fileUrl(const QString &path);
 
     void beginVerify(qint64 appid);
@@ -105,6 +114,10 @@ private:
 
     QVector<Entry> m_games;
     QHash<qint64, Pending> m_pending;
+    bool m_configEditing = false;
+    qint64 m_configAppid = 0;
+    Entry m_configSnapshot;
+    QStringList m_configImported;
     QTimer m_artTimer;
     qint64 m_artAppid = 0;
     qint64 m_artIgdb = 0;

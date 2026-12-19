@@ -1,12 +1,18 @@
 #include "InputControls.h"
+#include "PadKind.h"
 
 #include <SDL.h>
 #include <SDL_gamecontroller.h>
 
+#include <QCursor>
+#include <QEvent>
+#include <QGuiApplication>
+#include <QKeyEvent>
 #include <QTimer>
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 InputControls::InputControls(QObject *parent) : QObject(parent) {
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
@@ -26,9 +32,15 @@ InputControls::InputControls(QObject *parent) : QObject(parent) {
         openFirst();
         m_poll->start();
     }
+    qApp->installEventFilter(this);
 }
 
 InputControls::~InputControls() {
+    qApp->removeEventFilter(this);
+    if (m_cursorHidden) {
+        QGuiApplication::restoreOverrideCursor();
+        m_cursorHidden = false;
+    }
     closePad();
     if (m_ready) {
         SDL_QuitSubSystem(SDL_INIT_GAMECONTROLLER);
@@ -53,6 +65,22 @@ bool InputControls::l1Held() const {
 
 qreal InputControls::battery() const {
     return m_battery;
+}
+
+QString InputControls::pad() const {
+    return m_kind;
+}
+
+bool InputControls::keyboard() const {
+    return m_keyboard;
+}
+
+QFont InputControls::iconFont(int pixelSize) const {
+    QFont font(QStringLiteral("PromptFont"));
+    font.setPixelSize(std::max(1, pixelSize));
+    font.setStyleStrategy(QFont::StyleStrategy(QFont::NoFontMerging | QFont::PreferTypoLineMetrics));
+    font.setHintingPreference(QFont::PreferNoHinting);
+    return font;
 }
 
 void InputControls::setActive(bool active) {
@@ -82,8 +110,112 @@ void InputControls::openFirst() {
         m_pad = pad;
         m_instance = SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad));
         m_batteryTick = 125;
+        setKind(padKind(m_pad));
         return;
     }
+}
+
+void InputControls::setKeyboard(bool keyboard) {
+    if (m_keyboard == keyboard) {
+        return;
+    }
+    m_keyboard = keyboard;
+    if (m_keyboard) {
+        if (m_cursorHidden) {
+            QGuiApplication::restoreOverrideCursor();
+            m_cursorHidden = false;
+        }
+    } else if (!m_cursorHidden) {
+        QGuiApplication::setOverrideCursor(QCursor(Qt::BlankCursor));
+        m_cursorHidden = true;
+    }
+    emit keyboardChanged();
+}
+
+bool InputControls::textHasFocus() const {
+    const QObject *focus = QGuiApplication::focusObject();
+    return focus != nullptr && focus->inherits("QQuickTextInput");
+}
+
+bool InputControls::eventFilter(QObject *watched, QEvent *event) {
+    Q_UNUSED(watched);
+    if (event->type() == QEvent::MouseMove || event->type() == QEvent::Wheel) {
+        setKeyboard(true);
+        return false;
+    }
+    if (event->type() != QEvent::KeyPress) {
+        return false;
+    }
+    const auto *key = static_cast<const QKeyEvent *>(event);
+    if (key->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) {
+        return false;
+    }
+    const int code = key->key();
+    const bool typing = textHasFocus();
+    if (typing) {
+        if (code == Qt::Key_Return || code == Qt::Key_Enter) {
+            if (!key->isAutoRepeat()) {
+                setKeyboard(true);
+                emit cross();
+            }
+            return true;
+        }
+        setKeyboard(true);
+        return false;
+    }
+    setKeyboard(true);
+    switch (code) {
+    case Qt::Key_W:
+    case Qt::Key_Up:
+        emit up();
+        return true;
+    case Qt::Key_A:
+    case Qt::Key_Left:
+        emit left();
+        return true;
+    case Qt::Key_S:
+    case Qt::Key_Down:
+        emit down();
+        return true;
+    case Qt::Key_D:
+    case Qt::Key_Right:
+        emit right();
+        return true;
+    case Qt::Key_O:
+        if (!key->isAutoRepeat()) {
+            emit triangle();
+        }
+        return true;
+    case Qt::Key_P:
+        if (!key->isAutoRepeat()) {
+            emit circle();
+        }
+        return true;
+    case Qt::Key_K:
+        if (!key->isAutoRepeat()) {
+            emit square();
+        }
+        return true;
+    case Qt::Key_L:
+    case Qt::Key_Return:
+    case Qt::Key_Enter:
+        if (!key->isAutoRepeat()) {
+            emit cross();
+        }
+        return true;
+    default:
+        return false;
+    }
+}
+
+void InputControls::setKind(const QString &kind) {
+    if (m_kind == kind) {
+        return;
+    }
+    m_kind = kind;
+    const char *name = m_pad == nullptr ? "" : SDL_GameControllerName(m_pad);
+    std::fprintf(stderr, "pad: %s%s%s\n", qPrintable(m_kind), name != nullptr && name[0] != '\0' ? " " : "", name != nullptr ? name : "");
+    emit padChanged();
 }
 
 void InputControls::closePad() {
@@ -94,6 +226,7 @@ void InputControls::closePad() {
         SDL_GameControllerClose(m_pad);
         m_pad = nullptr;
     }
+    setKind({});
     m_instance = -1;
     m_rawX = 0;
     m_rawY = 0;
@@ -184,6 +317,9 @@ void InputControls::poll() {
 }
 
 void InputControls::button(int id, bool pressed) {
+    if (pressed) {
+        setKeyboard(false);
+    }
     if (id == SDL_CONTROLLER_BUTTON_B) {
         if (m_active) {
             if (pressed) {
@@ -245,6 +381,9 @@ void InputControls::button(int id, bool pressed) {
 }
 
 void InputControls::axis(int id, int value) {
+    if (std::abs(value) > 8000) {
+        setKeyboard(false);
+    }
     if (id == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) {
         const bool down = value > 16000;
         if (down && !m_r2Down) {

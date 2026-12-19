@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Caldera
+Comment=DualSense game launcher
+Exec=caldera
+Terminal=false
+Categories=Game;

@@ -10,7 +10,7 @@ Window {
 
     DevGrid {
         anchors.fill: parent
-        visible: Config.devMode
+        visible: Config.devGrid
         enabled: false
         z: 100
     }

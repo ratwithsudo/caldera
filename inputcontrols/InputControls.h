@@ -1,7 +1,9 @@
 #ifndef CALDERA_INPUTCONTROLS_H
 #define CALDERA_INPUTCONTROLS_H
 
+#include <QFont>
 #include <QObject>
+#include <QString>
 
 class QTimer;
 struct _SDL_GameController;
@@ -14,6 +16,8 @@ class InputControls : public QObject {
     Q_PROPERTY(qreal stickY READ stickY NOTIFY stickChanged)
     Q_PROPERTY(bool l1Held READ l1Held NOTIFY l1HeldChanged)
     Q_PROPERTY(qreal battery READ battery NOTIFY batteryChanged)
+    Q_PROPERTY(QString pad READ pad NOTIFY padChanged)
+    Q_PROPERTY(bool keyboard READ keyboard NOTIFY keyboardChanged)
 
 public:
     explicit InputControls(QObject *parent = nullptr);
@@ -25,12 +29,17 @@ public:
     qreal stickY() const;
     bool l1Held() const;
     qreal battery() const;
+    QString pad() const;
+    bool keyboard() const;
+    Q_INVOKABLE QFont iconFont(int pixelSize) const;
 
 signals:
     void activeChanged();
     void stickChanged();
     void l1HeldChanged();
     void batteryChanged();
+    void padChanged();
+    void keyboardChanged();
     void left();
     void right();
     void up();
@@ -46,6 +55,9 @@ signals:
     void createPressed();
     void optionsPressed();
 
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
 private:
     void poll();
     void openFirst();
@@ -53,6 +65,9 @@ private:
     void button(int button, bool pressed);
     void axis(int axis, int value);
     void updateBattery();
+    void setKind(const QString &kind);
+    void setKeyboard(bool keyboard);
+    bool textHasFocus() const;
 
     SDL_GameController *m_pad = nullptr;
     int m_instance = -1;
@@ -68,6 +83,9 @@ private:
     bool m_r2Down = false;
     qreal m_battery = 0;
     int m_batteryTick = 0;
+    QString m_kind;
+    bool m_keyboard = true;
+    bool m_cursorHidden = false;
 };
 
 #endif

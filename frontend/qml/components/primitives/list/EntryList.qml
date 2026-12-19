@@ -27,7 +27,17 @@ Item {
     readonly property int focusHeight: 2 * cell + gap
     readonly property int sideInset: width >= 16 * cell ? cell + gap : Config.blockPadding
     readonly property bool compactPrompts: width < 16 * cell
-    readonly property int padHeight: 7 * cell + 6 * gap + Config.padding * 2
+    readonly property int padHeight: Config.keypadBlock(cell, gap)
+    readonly property var shownPrompts: {
+        if (!controller.keyboard)
+            return prompts
+        const kept = []
+        for (let i = 0; i < prompts.length; ++i) {
+            if (prompts[i].label !== "OPEN KEYPAD")
+                kept.push(prompts[i])
+        }
+        return kept
+    }
     readonly property int editHeight: focusHeight + cell + padHeight
 
     function pressFace(face) {
@@ -163,7 +173,7 @@ Item {
             spacing: Config.margin
 
             Repeater {
-                model: root.prompts
+                model: root.shownPrompts
 
                 DualSenseKeymap {
                     required property var modelData

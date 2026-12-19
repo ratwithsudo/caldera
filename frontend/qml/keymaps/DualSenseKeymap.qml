@@ -17,14 +17,17 @@ Item {
     readonly property bool wrapping: wrap && maxCells > 0
     readonly property bool cellBound: wrapping || maxCells > 0
     readonly property int sidePad: cellBound ? 0 : Config.cardEdge
-    readonly property int labelRoom: Math.max(0, width - iconSize - Config.padding - sidePad * 2)
+    readonly property bool hasGlyph: glyph.length > 0
+    readonly property int iconSpan: hasGlyph ? iconSize : 0
+    readonly property int iconGap: hasGlyph && label.length > 0 ? Config.padding : 0
+    readonly property int labelRoom: Math.max(0, width - iconSpan - iconGap - sidePad * 2)
     readonly property int naturalLabel: Math.ceil(labelMetrics.advanceWidth(label))
     readonly property int shownLabel: wrapping || (maxCells > 0 && fittedCells > maxCells)
                                       ? Math.min(naturalLabel, labelRoom)
                                       : naturalLabel
-    readonly property int usedWidth: iconSize + Config.padding + shownLabel
+    readonly property int usedWidth: iconSpan + iconGap + shownLabel
     readonly property int contentX: center ? Math.max(0, Math.round((width - usedWidth) / 2)) : sidePad
-    readonly property int contentWidth: iconSize + Config.padding + naturalLabel
+    readonly property int contentWidth: iconSpan + iconGap + naturalLabel
 
     FontMetrics {
         id: labelMetrics
@@ -34,51 +37,39 @@ Item {
     readonly property int fittedCells: Math.max(1, Math.ceil((contentWidth + gap) / (cell + gap)))
     readonly property int spanCells: wrapping ? maxCells : (maxCells > 0 ? Math.min(maxCells, fittedCells) : fittedCells)
 
-    implicitWidth: cellBound
-                   ? spanCells * cell + (spanCells - 1) * gap
-                   : contentWidth + Config.cardEdge * 2
-    implicitHeight: Math.max(iconSize, wrapping ? keyLabel.height : keyLabel.implicitHeight)
+    implicitWidth: !hasGlyph && label.length === 0
+                   ? 0
+                   : cellBound
+                     ? spanCells * cell + (spanCells - 1) * gap
+                     : contentWidth + Config.cardEdge * 2
+    implicitHeight: Math.max(hasGlyph ? iconSize : 0, label.length > 0 ? (wrapping ? keyLabel.height : keyLabel.implicitHeight) : 0)
     width: implicitWidth
     height: implicitHeight
 
-    function iconFor(name) {
-        const file = {
-            "cross": "T_P5_CrossAlt_2.png",
-            "circle": "T_P5_CircleAlt_2.png",
-            "square": "T_P5_SquareAlt_2.png",
-            "triangle": "T_P5_TriangleAlt_2.png",
-            "up": "T_P5_Dpad_UPAlt_2.png",
-            "down": "T_P5_Dpad_DownAlt_2.png",
-            "left": "T_P5_Dpad_LeftAlt_2.png",
-            "right": "T_P5_Dpad_RightAlt_2.png",
-            "dpad": "T_P5_DpadAlt_2.png",
-            "l1": "T_P5_L1Alt_2.png",
-            "r1": "T_P5_R1Alt_2.png",
-            "l2": "T_P5_L2Alt_2.png",
-            "r2": "T_P5_R2Alt_2.png",
-            "options": "T_P5_OptionsAlt_2.png",
-            "share": "T_P5_ShareAlt_2.png",
-            "stick": "T_P5_L_2DAlt_2.png",
-            "touchpad": "T_P5_Touch_PadAlt_2.png"
-        }
-        const found = file[name]
-        return found ? "qrc:/images/keys/p5/" + found : ""
-    }
+    readonly property string glyph: PromptGlyphs.glyph(PromptGlyphs.pad, input)
 
-    Image {
+    Item {
         id: keyIcon
         x: root.contentX
         y: root.wrapping ? (parent.height - height) / 2 : 0
-        width: root.iconSize
-        height: root.iconSize
-        source: root.iconFor(root.input)
-        fillMode: Image.PreserveAspectFit
-        asynchronous: true
+        visible: root.hasGlyph
+        width: root.iconSpan
+        height: root.hasGlyph ? root.iconSize : 0
+
+        Text {
+            anchors.fill: parent
+            text: root.glyph
+            color: root.color
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            renderType: Text.CurveRendering
+            font: controller.iconFont(root.iconSize)
+        }
     }
 
     Text {
         id: keyLabel
-        x: root.contentX + root.iconSize + Config.padding
+        x: root.contentX + root.iconSpan + root.iconGap
         anchors.verticalCenter: keyIcon.verticalCenter
         text: root.label
         color: root.color
