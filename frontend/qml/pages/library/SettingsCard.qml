@@ -21,7 +21,7 @@ Pane {
     readonly property var pageNames: ["DISPLAY", "DEFAULTS", "BETA"]
     readonly property var pageItems: [
         ["FULLSCREEN", "GRID SIZE", "FONT SIZE", "ANIMATION DURATION", "ANIMATION DELAY"],
-        ["GAME FOLDER", "PROTON"],
+        Config.windows ? ["GAME FOLDER"] : ["GAME FOLDER", "PROTON"],
         ["DEV GRID", "CLIENT ID", "CLIENT SECRET"]
     ]
     readonly property var protonList: {
@@ -273,7 +273,7 @@ Pane {
             appSettings.devGrid = !appSettings.devGrid
         else if (onEntry)
             openKeypad()
-        else if (pageIndex === 1 && itemIndex === 1)
+        else if (!Config.windows && pageIndex === 1 && itemIndex === 1)
             changeDrop()
     }
 
@@ -301,7 +301,7 @@ Pane {
             readonly property bool toggle: (root.pageIndex === 0 && index === 0) || (root.pageIndex === 2 && index === 0)
             readonly property bool slider: root.pageIndex === 0 && index >= 1
             readonly property bool entry: (root.pageIndex === 1 && index === 0) || (root.pageIndex === 2 && index >= 1)
-            readonly property bool drop: root.pageIndex === 1 && index === 1
+            readonly property bool drop: !Config.windows && root.pageIndex === 1 && index === 1
 
             width: parent ? parent.width : root.listWidth
             height: parent ? parent.height : (focused ? root.rowFocusHeight : root.cell)

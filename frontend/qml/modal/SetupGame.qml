@@ -21,8 +21,10 @@ Item {
     readonly property real focusCenterY: panelTop + panelHeight / 2
     property string mode: "add"
     readonly property var labels: mode === "unpack"
-                                 ? ["SETUP FILE", "DIRECTORY", "PROTON", "CONFIRM"]
-                                 : ["NAME", "EXECUTABLE", "PROTON", "ARGUMENTS", "CONFIRM"]
+                                 ? (Config.windows ? ["SETUP FILE", "DIRECTORY", "CONFIRM"]
+                                                   : ["SETUP FILE", "DIRECTORY", "PROTON", "CONFIRM"])
+                                 : (Config.windows ? ["NAME", "EXECUTABLE", "ARGUMENTS", "CONFIRM"]
+                                                   : ["NAME", "EXECUTABLE", "PROTON", "ARGUMENTS", "CONFIRM"])
 
     property string gameName: ""
     property string executablePath: ""
@@ -183,6 +185,8 @@ Item {
     }
 
     function protonName() {
+        if (Config.windows)
+            return ""
         return proton.count > 0 ? proton.name(protonIndex) : ""
     }
 

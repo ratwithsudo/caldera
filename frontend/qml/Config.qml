@@ -11,6 +11,7 @@ QtObject {
     readonly property string version: BuildInfo.version + " - INDEV"
     readonly property bool devMode: true
     readonly property bool devGrid: appSettings.devGrid
+    readonly property bool windows: Qt.platform.os === "windows"
 
     
     readonly property color colorBackground: "#090909"

@@ -25,7 +25,69 @@
 
 #include <sqlite3.h>
 
+#ifdef Q_OS_WIN
+#include <windows.h>
+#include <tlhelp32.h>
+
+static QString processExeName(const PROCESSENTRY32W &entry) {
+    return QString::fromWCharArray(entry.szExeFile);
+}
+
+static bool processMatches(const QString &needle) {
+    const QString wanted = QFileInfo(needle).fileName().toLower();
+    if (wanted.isEmpty()) {
+        return false;
+    }
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    PROCESSENTRY32W entry;
+    entry.dwSize = sizeof entry;
+    bool found = false;
+    if (Process32FirstW(snapshot, &entry)) {
+        do {
+            if (processExeName(entry).toLower() == wanted) {
+                found = true;
+                break;
+            }
+        } while (Process32NextW(snapshot, &entry));
+    }
+    CloseHandle(snapshot);
+    return found;
+}
+
+static void killMatching(const QString &needle) {
+    const QString wanted = QFileInfo(needle).fileName().toLower();
+    if (wanted.isEmpty()) {
+        return;
+    }
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE) {
+        return;
+    }
+    PROCESSENTRY32W entry;
+    entry.dwSize = sizeof entry;
+    if (Process32FirstW(snapshot, &entry)) {
+        do {
+            if (processExeName(entry).toLower() != wanted) {
+                continue;
+            }
+            HANDLE process = OpenProcess(PROCESS_TERMINATE, FALSE, entry.th32ProcessID);
+            if (process != nullptr) {
+                TerminateProcess(process, 1);
+                CloseHandle(process);
+            }
+        } while (Process32NextW(snapshot, &entry));
+    }
+    CloseHandle(snapshot);
+}
+#endif
+
 static bool processNamed(const QString &name) {
+#ifdef Q_OS_WIN
+    return processMatches(name);
+#else
     const QDir proc(QStringLiteral("/proc"));
     const QStringList pids = proc.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
     const QByteArray needle = name.toUtf8().toLower();
@@ -41,6 +103,7 @@ static bool processNamed(const QString &name) {
         }
     }
     return false;
+#endif
 }
 
 /* Every Proton window for a custom game shares the class steam_app_<appid>,
@@ -73,6 +136,9 @@ static bool installProcessRunning(const QString &setup) {
     if (needles.isEmpty()) {
         return false;
     }
+#ifdef Q_OS_WIN
+    return processMatches(setup);
+#else
     const QDir proc(QStringLiteral("/proc"));
     const QStringList pids = proc.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
     for (const QString &pid : pids) {
@@ -93,10 +159,17 @@ static bool installProcessRunning(const QString &setup) {
         }
     }
     return false;
+#endif
 }
 
 static void killProcessesForSetup(const QString &setup) {
     const QStringList needles = setupNeedles(setup);
+    if (needles.isEmpty()) {
+        return;
+    }
+#ifdef Q_OS_WIN
+    killMatching(setup);
+#else
     const QDir proc(QStringLiteral("/proc"));
     const QStringList pids = proc.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
     for (const QString &pid : pids) {
@@ -117,9 +190,13 @@ static void killProcessesForSetup(const QString &setup) {
             }
         }
     }
+#endif
 }
 
 static void killProcessesNamed(const QString &name) {
+#ifdef Q_OS_WIN
+    killMatching(name);
+#else
     const QDir proc(QStringLiteral("/proc"));
     const QStringList pids = proc.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
     const QByteArray needle = name.toUtf8().toLower();
@@ -134,6 +211,7 @@ static void killProcessesNamed(const QString &name) {
             ::kill(static_cast<int>(value), SIGTERM);
         }
     }
+#endif
 }
 
 static void trimLogo(const QString &path) {
@@ -545,7 +623,12 @@ bool LibraryModel::unpackSetup(int index, const QString &setup, const QString &p
         return false;
     }
     const QByteArray setupUtf8 = setup.trimmed().toUtf8();
+#ifdef Q_OS_WIN
+    const QByteArray protonUtf8;
+    Q_UNUSED(proton);
+#else
     const QByteArray protonUtf8 = proton.trimmed().toUtf8();
+#endif
     const QByteArray directoryUtf8 = directory.trimmed().toUtf8();
     if (setupUtf8.isEmpty() || directoryUtf8.isEmpty()) {
         return false;
@@ -835,7 +918,11 @@ bool LibraryModel::play(int index) {
         return false;
     }
     const QByteArray executableUtf8 = executable.toUtf8();
+#ifdef Q_OS_WIN
+    const QByteArray proton;
+#else
     const QByteArray proton = game->proton.toUtf8();
+#endif
     const QByteArray arguments = game->arguments.toUtf8();
     return caldera_launch_custom(executableUtf8.constData(), proton.constData(), arguments.constData(), appid) == 0;
 }

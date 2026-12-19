@@ -4,6 +4,7 @@
 #include <QFile>
 #include <QRegularExpression>
 #include <QSet>
+#include <QtGlobal>
 
 #include <algorithm>
 
@@ -132,6 +133,13 @@ int ProtonVersions::indexOf(const QString &name) const {
 }
 
 void ProtonVersions::refresh() {
+#ifdef Q_OS_WIN
+    if (!m_names.isEmpty()) {
+        m_names.clear();
+        emit versionsChanged();
+    }
+    return;
+#endif
     QSet<QString> found;
     const QString root = steamRoot();
     QStringList libraries;

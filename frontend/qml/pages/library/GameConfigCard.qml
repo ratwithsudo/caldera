@@ -40,7 +40,12 @@ Pane {
 
     property int itemIndex: 0
     property int configIndex: 0
-    readonly property var configFields: ["GAME NAME", "EXE LOCATION", "PROTON", "ARGUMENTS", "DELETE GAME"]
+    readonly property var configFields: Config.windows
+                                        ? ["GAME NAME", "EXE LOCATION", "ARGUMENTS", "DELETE GAME"]
+                                        : ["GAME NAME", "EXE LOCATION", "PROTON", "ARGUMENTS", "DELETE GAME"]
+    readonly property int protonField: Config.windows ? -1 : 2
+    readonly property int argumentsField: Config.windows ? 2 : 3
+    readonly property int deleteField: Config.windows ? 3 : 4
     readonly property int itemCount: 3
     property int revision: 0
     property int backgroundFocus: 0
@@ -136,7 +141,7 @@ Pane {
     readonly property real focusCenterY: pageIndex === 0
                                          ? topPadding + listY + rowY(itemIndex) + rowFocusHeight / 2
                                          : topPadding + listY + configRowY(configIndex) + configListFocusHeight / 2
-    readonly property int configListFocusHeight: configIndex === 2 ? dropRowHeight : (typing ? editRowHeight : configFocusHeight)
+    readonly property int configListFocusHeight: configIndex === protonField ? dropRowHeight : (typing ? editRowHeight : configFocusHeight)
 
     function configRowY(index) {
         var focus = configIndex
@@ -190,7 +195,7 @@ Pane {
 
     function activate() {
         if (pageIndex === 1) {
-            if (configIndex !== 4)
+            if (configIndex !== deleteField)
                 return
             if (!confirmingDelete) {
                 confirmingDelete = true
@@ -246,7 +251,7 @@ Pane {
             return steam.name(gameIndex)
         if (index === 1)
             return steam.executable(gameIndex)
-        if (index === 2)
+        if (index === protonField)
             return steam.protonName(gameIndex)
         return steam.arguments(gameIndex)
     }
@@ -256,7 +261,7 @@ Pane {
     }
 
     function editText() {
-        if (pageIndex !== 1 || (configIndex !== 0 && configIndex !== 3))
+        if (pageIndex !== 1 || (configIndex !== 0 && configIndex !== argumentsField))
             return false
         editingText = true
         return true
@@ -291,7 +296,7 @@ Pane {
     }
 
     function changeDrop() {
-        if (pageIndex !== 1 || configIndex !== 2)
+        if (pageIndex !== 1 || configIndex !== protonField)
             return false
         if (protonList.length < 1)
             return true
@@ -684,7 +689,7 @@ Pane {
             }
 
             DropList {
-                visible: index === 2
+                visible: index === root.protonField
                 anchors.fill: parent
                 label: root.configFields[index]
                 value: root.fieldValue(index)
@@ -699,7 +704,7 @@ Pane {
 
             EntryList {
                 id: textEditor
-                visible: index === 0 || index === 3
+                visible: index === 0 || index === root.argumentsField
                 anchors.fill: parent
                 label: root.configFields[index]
                 value: root.fieldValue(index)
@@ -719,14 +724,14 @@ Pane {
                     root.textCircle = function() { textEditor.takeCircle() }
                 }
                 onEditFinished: function (text) {
-                    if (index === 0 || index === 3)
+                    if (index === 0 || index === root.argumentsField)
                         steam.setGameText(root.gameIndex, root.textColumn(index), text)
                 }
                 onDismissed: root.editingText = false
             }
 
             SettingsList {
-                visible: index === 4
+                visible: index === root.deleteField
                 anchors.fill: parent
                 label: root.confirmingDelete && parent.focused ? "CONFIRM DELETE" : root.configFields[index]
                 actionLabel: root.confirmingDelete ? "DELETE" : "DELETE GAME"

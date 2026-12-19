@@ -34,7 +34,12 @@ Pane {
     readonly property bool itemChanging: typing || dropOpen
     readonly property int resultCap: 12
     readonly property int itemCount: onSetup ? setupFields.length : 1 + resultCount
-    readonly property var setupFields: ["GAME NAME", "EXE LOCATION", "PROTON", "ARGUMENTS", "CONFIRM"]
+    readonly property var setupFields: Config.windows
+                                       ? ["GAME NAME", "EXE LOCATION", "ARGUMENTS", "CONFIRM"]
+                                       : ["GAME NAME", "EXE LOCATION", "PROTON", "ARGUMENTS", "CONFIRM"]
+    readonly property int protonField: Config.windows ? -1 : 2
+    readonly property int argumentsField: Config.windows ? 2 : 3
+    readonly property int confirmField: Config.windows ? 3 : 4
     readonly property var protonList: {
         var names = []
         var count = proton.count
@@ -60,11 +65,11 @@ Pane {
     }
     readonly property int focusRowHeight: {
         if (onSetup) {
-            if (setupIndex === 2)
+            if (setupIndex === protonField)
                 return dropRowHeight
             if (typing)
                 return editRowHeight
-            if (setupIndex === 4)
+            if (setupIndex === confirmField)
                 return 2 * cell + gap
             return pathRowHeight
         }
@@ -166,21 +171,21 @@ Pane {
             return gameName
         if (index === 1)
             return executablePath
-        if (index === 2)
+        if (index === protonField)
             return protonList.length > 0 ? protonList[Math.min(protonIndex, protonList.length - 1)] : ""
-        if (index === 3)
+        if (index === argumentsField)
             return arguments
         return ""
     }
 
     function protonName() {
-        if (protonList.length < 1)
+        if (Config.windows || protonList.length < 1)
             return ""
         return protonList[Math.min(protonIndex, protonList.length - 1)]
     }
 
     function editText() {
-        if (!onSetup || (setupIndex !== 0 && setupIndex !== 3))
+        if (!onSetup || (setupIndex !== 0 && setupIndex !== argumentsField))
             return false
         editingText = !editingText
         return true
@@ -212,7 +217,7 @@ Pane {
     }
 
     function changeDrop() {
-        if (!onSetup || setupIndex !== 2)
+        if (!onSetup || setupIndex !== protonField)
             return false
         if (protonList.length < 1)
             return true
@@ -244,7 +249,7 @@ Pane {
     }
 
     function activate() {
-        if (!onSetup || setupIndex !== 4)
+        if (!onSetup || setupIndex !== confirmField)
             return false
         return gameName.trim().length > 0
     }
@@ -514,7 +519,7 @@ Pane {
             }
 
             DropList {
-                visible: focused && index === 2
+                visible: focused && index === root.protonField
                 anchors.fill: parent
                 label: root.setupFields[index]
                 value: root.fieldValue(index)
@@ -528,7 +533,7 @@ Pane {
 
             TextList {
                 id: textEditor
-                visible: focused && (index === 0 || index === 3)
+                visible: focused && (index === 0 || index === root.argumentsField)
                 anchors.fill: parent
                 label: root.setupFields[index]
                 value: root.fieldValue(index)
@@ -545,14 +550,14 @@ Pane {
                 onEditFinished: function (text) {
                     if (index === 0)
                         root.gameName = text
-                    else if (index === 3)
+                    else if (index === root.argumentsField)
                         root.arguments = text
                 }
                 onDismissed: root.editingText = false
             }
 
             Item {
-                visible: focused && index === 4
+                visible: focused && index === root.confirmField
                 anchors.fill: parent
                 anchors.margins: Config.blockPadding
 

@@ -92,6 +92,12 @@ set_source_files_properties(assets/images/ar3nuh.png PROPERTIES
 set_source_files_properties(assets/images/cross.png PROPERTIES
     QT_RESOURCE_ALIAS images/cross.png
 )
+if(WIN32)
+    set(CALDERA_LAUNCH_SOURCE backend/sources/launch_win.c)
+else()
+    set(CALDERA_LAUNCH_SOURCE backend/sources/launch.c)
+endif()
+
 qt_add_executable(caldera
     frontend/main.cpp
     frontend/bindings/GridModel.cpp
@@ -106,7 +112,7 @@ qt_add_executable(caldera
     backend/sources/steam/steam_read.c
     backend/sources/igdb/igdb_read.c
     backend/sources/manual_add.c
-    backend/sources/launch.c
+    ${CALDERA_LAUNCH_SOURCE}
 )
 
 if(NOT CALDERA_VERSION)
