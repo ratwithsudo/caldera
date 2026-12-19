@@ -3,6 +3,10 @@
 
 #include <limits.h>
 
+#ifndef PATH_MAX
+#define PATH_MAX 4096
+#endif
+
 struct game {
     long long appid;
     char name[512];
