@@ -19,6 +19,10 @@
 
 #include <limits.h>
 
+#ifndef PATH_MAX
+#define PATH_MAX 4096
+#endif
+
 #include <csignal>
 #include <cstdio>
 #include <thread>

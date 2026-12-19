@@ -70,6 +70,12 @@ QString calderaConfigDir() {
     if (!home.isEmpty()) {
         return QString::fromLocal8Bit(home) + QStringLiteral("/.config/caldera");
     }
+#ifdef Q_OS_WIN
+    const QByteArray profile = qgetenv("USERPROFILE");
+    if (!profile.isEmpty()) {
+        return QString::fromLocal8Bit(profile) + QStringLiteral("/.config/caldera");
+    }
+#endif
     return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/caldera");
 }
 } // namespace

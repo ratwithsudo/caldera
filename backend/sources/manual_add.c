@@ -4,15 +4,23 @@
 #include "sources/steam/steam_read.h"
 
 #include <ctype.h>
-#include <dirent.h>
 #include <errno.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include "win_posix.h"
+#else
+#include <dirent.h>
+#include <strings.h>
 #include <unistd.h>
+#endif
+
+#ifndef PATH_MAX
+#define PATH_MAX 4096
+#endif
 
 #include <sqlite3.h>
 
@@ -51,6 +59,12 @@ static int library_root(char *out, size_t out_len) {
         return -1;
     }
     slash = strrchr(db, '/');
+    {
+        const char *win_slash = strrchr(db, '\\');
+        if (win_slash != NULL && (slash == NULL || win_slash > slash)) {
+            slash = win_slash;
+        }
+    }
     if (slash == NULL || slash == db) {
         return -1;
     }

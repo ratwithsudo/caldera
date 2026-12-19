@@ -1,19 +1,55 @@
 #include "sources/igdb/igdb_read.h"
 
-#include <dirent.h>
 #include <errno.h>
 #include <limits.h>
-#include <pthread.h>
-#include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
-#include <sys/wait.h>
 #include <time.h>
+#ifdef _WIN32
+#include "win_posix.h"
+#else
+#include <dirent.h>
+#include <pthread.h>
+#include <spawn.h>
+#include <sys/wait.h>
 #include <unistd.h>
-
 extern char **environ;
+#endif
+
+#ifndef PATH_MAX
+#define PATH_MAX 4096
+#endif
+
+#ifdef _MSC_VER
+typedef long double caldera_score;
+#else
+typedef __int128 caldera_score;
+#endif
+
+static const char *tmp_root(void) {
+#ifdef _WIN32
+    return caldera_tmp_dir();
+#else
+    return "/tmp";
+#endif
+}
+
+static int tmp_join(char *out, size_t out_len, const char *leaf) {
+    int wrote = snprintf(out, out_len, "%s/%s", tmp_root(), leaf);
+    return wrote > 0 && (size_t)wrote < out_len ? 0 : -1;
+}
+
+static int is_igdb_tmp(const char *path) {
+    char prefix[PATH_MAX];
+    size_t length;
+    if (path == NULL || tmp_join(prefix, sizeof prefix, "caldera-igdb-") != 0) {
+        return 0;
+    }
+    length = strlen(prefix);
+    return strncmp(path, prefix, length) == 0;
+}
 
 static char *read_all(const char *path, size_t *out_len) {
     FILE *file = fopen(path, "rb");
@@ -73,7 +109,11 @@ static int curl_request(const char *url, const char *method, const char *const *
     argv[argc] = NULL;
 
     pid_t pid = 0;
+#ifdef _WIN32
+    if (posix_spawnp(&pid, "curl", NULL, NULL, argv, NULL) != 0) {
+#else
     if (posix_spawnp(&pid, "curl", NULL, NULL, argv, environ) != 0) {
+#endif
         return -1;
     }
     int status = 0;
@@ -145,11 +185,20 @@ static int settings_secret(const char *name, char *out, size_t out_len) {
 
     char path[PATH_MAX];
     const char *xdg = getenv("XDG_CONFIG_HOME");
+#ifdef _WIN32
+    const char *home = caldera_home_dir();
+    const char *appdata = getenv("APPDATA");
+#else
     const char *home = getenv("HOME");
+#endif
     if (xdg != NULL && xdg[0] != '\0') {
         snprintf(path, sizeof path, "%s/caldera/settings.json", xdg);
     } else if (home != NULL && home[0] != '\0') {
         snprintf(path, sizeof path, "%s/.config/caldera/settings.json", home);
+#ifdef _WIN32
+    } else if (appdata != NULL && appdata[0] != '\0') {
+        snprintf(path, sizeof path, "%s/caldera/settings.json", appdata);
+#endif
     } else {
         return -1;
     }
@@ -741,8 +790,12 @@ static int igdb_token(const char *client_id, const char *client_secret, char *to
         return -1;
     }
 
-    const char *body_path = "/tmp/caldera-igdb-token-body";
-    const char *dest = "/tmp/caldera-igdb-token.json";
+    char body_path[PATH_MAX];
+    char dest[PATH_MAX];
+    if (tmp_join(body_path, sizeof body_path, "caldera-igdb-token-body") != 0 ||
+        tmp_join(dest, sizeof dest, "caldera-igdb-token.json") != 0) {
+        return -1;
+    }
     if (write_text(body_path, body) != 0) {
         return -1;
     }
@@ -781,7 +834,10 @@ static int igdb_query(const char *endpoint, const char *client_id, const char *t
     char auth_header[1600];
     snprintf(client_header, sizeof client_header, "Client-ID: %s", client_id);
     snprintf(auth_header, sizeof auth_header, "Authorization: Bearer %s", token);
-    const char *body_path = "/tmp/caldera-igdb-query.txt";
+    char body_path[PATH_MAX];
+    if (tmp_join(body_path, sizeof body_path, "caldera-igdb-query.txt") != 0) {
+        return -1;
+    }
     if (write_text(body_path, body) != 0) {
         return -1;
     }
@@ -798,6 +854,10 @@ static int copy_path(const char *src, const char *dest);
 
 static void choice_path(const char *backgrounds_root, const char *kind, long long appid, const char *image_id, const char *ext, char *dest, size_t dest_len) {
     const char *slash = backgrounds_root == NULL ? NULL : strrchr(backgrounds_root, '/');
+    const char *win_slash = backgrounds_root == NULL ? NULL : strrchr(backgrounds_root, '\\');
+    if (win_slash != NULL && (slash == NULL || win_slash > slash)) {
+        slash = win_slash;
+    }
     dest[0] = '\0';
     if (slash == NULL || image_id == NULL || image_id[0] == '\0') {
         return;
@@ -818,6 +878,12 @@ static void keep_choice(const char *backgrounds_root, const char *kind, long lon
     }
     snprintf(dir, sizeof dir, "%s", dest);
     slash = strrchr(dir, '/');
+    {
+        char *win_slash = strrchr(dir, '\\');
+        if (win_slash != NULL && (slash == NULL || win_slash > slash)) {
+            slash = win_slash;
+        }
+    }
     if (slash == NULL) {
         return;
     }
@@ -828,7 +894,7 @@ static void keep_choice(const char *backgrounds_root, const char *kind, long lon
 }
 
 static void choose_logo(struct game *game, const struct igdb_pick *pick, const char *backgrounds_root) {
-    __int128 best_score = -1;
+    caldera_score best_score = -1;
     char best_path[PATH_MAX] = "";
     for (int n = 0; n < pick->logo_count; ++n) {
         char slot[16];
@@ -848,7 +914,7 @@ static void choose_logo(struct game *game, const struct igdb_pick *pick, const c
         if (area <= 0) {
             area = pixels;
         }
-        __int128 score = (__int128)light * area / pixels;
+        caldera_score score = (caldera_score)light * area / pixels;
         if (score > best_score) {
             if (best_path[0] != '\0') {
                 unlink(best_path);
@@ -867,7 +933,7 @@ static void choose_logo(struct game *game, const struct igdb_pick *pick, const c
 static int download_image(const char *image_id, const char *ext, const char *size, long long appid, const char *slot, char *dest, size_t dest_len) {
     char url[320];
     snprintf(url, sizeof url, "https://images.igdb.com/igdb/image/upload/%s/%s.%s", size, image_id, ext);
-    snprintf(dest, dest_len, "/tmp/caldera-igdb-%lld-%s.%s", appid, slot, ext);
+    snprintf(dest, dest_len, "%s/caldera-igdb-%lld-%s.%s", tmp_root(), appid, slot, ext);
     if (curl_request(url, NULL, NULL, NULL, dest) != 0) {
         unlink(dest);
         return -1;
@@ -876,8 +942,17 @@ static int download_image(const char *image_id, const char *ext, const char *siz
 }
 
 static int mkdir_p(char *path) {
-    for (char *slash = path + 1; *slash != '\0'; ++slash) {
-        if (*slash != '/') {
+    char *slash = path;
+#ifdef _WIN32
+    if (path[0] != '\0' && path[1] == ':') {
+        slash = path + 2;
+    }
+#endif
+    if (*slash == '/' || *slash == '\\') {
+        ++slash;
+    }
+    for (; *slash != '\0'; ++slash) {
+        if (*slash != '/' && *slash != '\\') {
             continue;
         }
         *slash = '\0';
@@ -929,6 +1004,11 @@ static int copy_path(const char *src, const char *dest) {
     if (fclose(out) != 0) {
         failed = 1;
     }
+#ifdef _WIN32
+    if (!failed) {
+        unlink(dest);
+    }
+#endif
     if (failed || rename(part, dest) != 0) {
         unlink(part);
         return -1;
@@ -1205,7 +1285,10 @@ static void read_art_json(const char *json, struct igdb_pick *picks, size_t coun
 }
 
 static void fetch_related(const char *endpoint, struct igdb_pick *picks, size_t count, const char *client_id, const char *token, int posters) {
-    const char *dest = posters ? "/tmp/caldera-igdb-art.json" : "/tmp/caldera-igdb-logos.json";
+    char dest[PATH_MAX];
+    if (tmp_join(dest, sizeof dest, posters ? "caldera-igdb-art.json" : "caldera-igdb-logos.json") != 0) {
+        return;
+    }
     for (int offset = 0; offset < 2000; offset += 500) {
         char *body = logos_query(picks, count, offset);
         int seen = 0;
@@ -1259,7 +1342,11 @@ static void prefer_igdb(const char *client_id, const char *client_secret, struct
         if (body == NULL) {
             break;
         }
-        const char *dest = "/tmp/caldera-igdb-games.json";
+        char dest[PATH_MAX];
+        if (tmp_join(dest, sizeof dest, "caldera-igdb-games.json") != 0) {
+            free(body);
+            break;
+        }
         pause_briefly();
         int status = igdb_query("https://api.igdb.com/v4/games", client_id, token, body, dest);
         free(body);
@@ -1479,7 +1566,11 @@ static int read_search_json(const char *json, struct caldera_igdb_title *out, si
             if (json_number_at(depth1_value(cursor, end, "first_release_date"), &released) == 0 && released > 0) {
                 time_t stamp = (time_t)released;
                 struct tm broken;
+#ifdef _WIN32
+                if (gmtime_s(&broken, &stamp) == 0) {
+#else
                 if (gmtime_r(&stamp, &broken) != NULL) {
+#endif
                     out[found].year = broken.tm_year + 1900;
                 }
             }
@@ -1517,12 +1608,15 @@ static int read_search_json(const char *json, struct caldera_igdb_title *out, si
 }
 
 int caldera_igdb_fetch_cover(const char *image_id, char *dest, size_t dest_len) {
-    char dir[] = "/tmp/caldera-igdb-covers";
+    char dir[PATH_MAX];
     char url[320];
     if (image_id == NULL || dest == NULL || dest_len == 0 || !image_id_ok(image_id)) {
         return -1;
     }
-    if (snprintf(dest, dest_len, "/tmp/caldera-igdb-covers/%s.jpg", image_id) >= (int)dest_len) {
+    if (tmp_join(dir, sizeof dir, "caldera-igdb-covers") != 0) {
+        return -1;
+    }
+    if (snprintf(dest, dest_len, "%s/%s.jpg", dir, image_id) >= (int)dest_len) {
         return -1;
     }
     if (file_nonempty(dest)) {
@@ -1544,7 +1638,10 @@ int caldera_igdb_search_titles(const char *query, struct caldera_igdb_title *out
     char client_id[256];
     char client_secret[256];
     char body[512];
-    const char *dest = "/tmp/caldera-igdb-search.json";
+    char dest[PATH_MAX];
+    if (tmp_join(dest, sizeof dest, "caldera-igdb-search.json") != 0) {
+        return -1;
+    }
     int limit;
     if (out == NULL || capacity == 0) {
         return -1;
@@ -1736,7 +1833,7 @@ static int art_cancelled(void) {
 }
 
 static void art_dir(long long igdb_id, char *dest, size_t dest_len) {
-    snprintf(dest, dest_len, "/tmp/caldera-igdb-art/%lld", igdb_id);
+    snprintf(dest, dest_len, "%s/caldera-igdb-art/%lld", tmp_root(), igdb_id);
 }
 
 static int download_to(const char *image_id, const char *ext, const char *size, const char *dest) {
@@ -1769,6 +1866,9 @@ static int download_to(const char *image_id, const char *ext, const char *size, 
     pthread_mutex_lock(&g_igdb_net);
     int ok = curl_request(url, NULL, NULL, NULL, part);
     pthread_mutex_unlock(&g_igdb_net);
+#ifdef _WIN32
+    unlink(dest);
+#endif
     if (ok != 0 || !file_nonempty(part) || rename(part, dest) != 0) {
         unlink(part);
         return -1;
@@ -1840,7 +1940,10 @@ static int art_login(char client_id[256]) {
 static int load_game_pick(long long igdb_id, struct igdb_pick *pick, const char *client_id) {
     char body[512];
     char *json = NULL;
-    const char *dest = "/tmp/caldera-igdb-prefetch.json";
+    char dest[PATH_MAX];
+    if (tmp_join(dest, sizeof dest, "caldera-igdb-prefetch.json") != 0) {
+        return -1;
+    }
     snprintf(body, sizeof body,
              "fields id,cover.image_id,artworks.image_id,artworks.width,artworks.height,screenshots.image_id,screenshots.width,screenshots.height; where id = %lld; limit 1;",
              igdb_id);
@@ -1861,7 +1964,10 @@ static int load_game_pick(long long igdb_id, struct igdb_pick *pick, const char 
 static void load_pick_rest(long long igdb_id, struct igdb_pick *pick, const char *client_id, int logos, int extras) {
     char body[512];
     char *json = NULL;
-    const char *dest = "/tmp/caldera-igdb-prefetch.json";
+    char dest[PATH_MAX];
+    if (tmp_join(dest, sizeof dest, "caldera-igdb-prefetch.json") != 0) {
+        return;
+    }
     snprintf(body, sizeof body, "fields game,image_id,width,height; where game = %lld; limit 500;", igdb_id);
     if (logos && query_json("https://api.igdb.com/v4/logos", client_id, body, dest, &json) == 0) {
         if (*skip_ws(json) == '[') {
@@ -1904,7 +2010,7 @@ static int prefetch_locked(long long igdb_id, int gen) {
     }
     if (pick.cover[0] != '\0') {
         snprintf(path, sizeof path, "%s/poster.jpg", root);
-        snprintf(cache, sizeof cache, "/tmp/caldera-igdb-covers/%s.jpg", pick.cover);
+        snprintf(cache, sizeof cache, "%s/caldera-igdb-covers/%s.jpg", tmp_root(), pick.cover);
         if (file_nonempty(cache)) {
             copy_path(cache, path);
         } else {
@@ -1972,7 +2078,7 @@ static int prefetch_locked(long long igdb_id, int gen) {
         snprintf(path, sizeof path, "%s/posters/%s.jpg", root, pick.art[n].image_id);
         download_to(pick.art[n].image_id, "jpg", "t_1080p", path);
     }
-    __int128 best_logo = -1;
+    caldera_score best_logo = -1;
     char best_logo_path[PATH_MAX] = "";
     for (int n = 0; n < pick.logo_count; ++n) {
         if (art_stale(gen, igdb_id)) {
@@ -1991,7 +2097,7 @@ static int prefetch_locked(long long igdb_id, int gen) {
         if (area <= 0) {
             area = pixels;
         }
-        __int128 score = (__int128)light * area / pixels;
+        caldera_score score = (caldera_score)light * area / pixels;
         if (score > best_logo) {
             best_logo = score;
             snprintf(best_logo_path, sizeof best_logo_path, "%s", path);
@@ -2282,6 +2388,12 @@ int caldera_igdb_install_art(long long igdb_id, long long appid, const char *bac
     art.appid = appid;
     apply_art(igdb_id, &art, backgrounds_root);
     slash = strrchr(backgrounds_root, '/');
+    {
+        const char *win_slash = strrchr(backgrounds_root, '\\');
+        if (win_slash != NULL && (slash == NULL || win_slash > slash)) {
+            slash = win_slash;
+        }
+    }
     if (slash == NULL || slash == backgrounds_root) {
         return -1;
     }
@@ -2303,7 +2415,7 @@ int caldera_igdb_install_art(long long igdb_id, long long appid, const char *bac
         }
     }
     if (art.banner_src[0] != '\0' && banner != NULL && banner_len > 0) {
-        if (strncmp(art.banner_src, "/tmp/caldera-igdb-", 18) == 0) {
+        if (is_igdb_tmp(art.banner_src)) {
             char folder[PATH_MAX];
             snprintf(folder, sizeof folder, "%s/%lld", backgrounds_root, appid);
             mkdir_p(folder);

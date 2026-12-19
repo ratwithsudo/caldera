@@ -114,6 +114,9 @@ qt_add_executable(caldera
     backend/sources/manual_add.c
     ${CALDERA_LAUNCH_SOURCE}
 )
+if(WIN32)
+    target_sources(caldera PRIVATE backend/win_posix.c)
+endif()
 
 if(NOT CALDERA_VERSION)
     set(CALDERA_VERSION "0.0.1")

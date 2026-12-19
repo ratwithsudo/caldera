@@ -3,22 +3,39 @@
 
 #include <sqlite3.h>
 
-#include <dirent.h>
 #include <errno.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include "win_posix.h"
+#else
+#include <dirent.h>
 #include <unistd.h>
+#endif
+
+#ifndef PATH_MAX
+#define PATH_MAX 4096
+#endif
 
 enum { kMaxGames = 1024 };
 
 static char g_db_path[PATH_MAX];
 
 static int mkdir_p(char *path) {
-    for (char *slash = path + 1; *slash != '\0'; ++slash) {
-        if (*slash != '/') {
+    char *slash = path;
+#ifdef _WIN32
+    if (path[0] != '\0' && path[1] == ':') {
+        slash = path + 2;
+    }
+#endif
+    if (*slash == '/' || *slash == '\\') {
+        ++slash;
+    }
+    for (; *slash != '\0'; ++slash) {
+        if (*slash != '/' && *slash != '\\') {
             continue;
         }
         *slash = '\0';
@@ -36,7 +53,12 @@ static int mkdir_p(char *path) {
 
 static int library_root(char *out, size_t out_len) {
     const char *xdg = getenv("XDG_CONFIG_HOME");
+#ifdef _WIN32
+    const char *home = caldera_home_dir();
+    const char *appdata = getenv("APPDATA");
+#else
     const char *home = getenv("HOME");
+#endif
     if (xdg != NULL && xdg[0] != '\0') {
         snprintf(out, out_len, "%s/caldera/library", xdg);
         return 0;
@@ -45,6 +67,12 @@ static int library_root(char *out, size_t out_len) {
         snprintf(out, out_len, "%s/.config/caldera/library", home);
         return 0;
     }
+#ifdef _WIN32
+    if (appdata != NULL && appdata[0] != '\0') {
+        snprintf(out, out_len, "%s/caldera/library", appdata);
+        return 0;
+    }
+#endif
     return -1;
 }
 
@@ -100,6 +128,41 @@ static char *parse_quoted(char *cursor, char *out, size_t out_len) {
 }
 
 static int steam_root(char *out, size_t out_len) {
+#ifdef _WIN32
+    const char *candidates[] = {
+        "C:/Program Files (x86)/Steam",
+        "C:/Program Files/Steam",
+    };
+    HKEY key;
+    DWORD type = 0;
+    DWORD size = (DWORD)out_len;
+    if (RegOpenKeyExA(HKEY_CURRENT_USER, "Software\\Valve\\Steam", 0, KEY_READ, &key) == ERROR_SUCCESS) {
+        if (RegQueryValueExA(key, "SteamPath", NULL, &type, (LPBYTE)out, &size) == ERROR_SUCCESS && out[0] != '\0') {
+            char folders[PATH_MAX];
+            RegCloseKey(key);
+            for (char *cursor = out; *cursor != '\0'; ++cursor) {
+                if (*cursor == '\\') {
+                    *cursor = '/';
+                }
+            }
+            snprintf(folders, sizeof folders, "%s/steamapps/libraryfolders.vdf", out);
+            if (access(folders, R_OK) == 0) {
+                return 0;
+            }
+        } else {
+            RegCloseKey(key);
+        }
+    }
+    for (size_t i = 0; i < sizeof candidates / sizeof candidates[0]; ++i) {
+        char folders[PATH_MAX];
+        snprintf(folders, sizeof folders, "%s/steamapps/libraryfolders.vdf", candidates[i]);
+        if (access(folders, R_OK) == 0) {
+            snprintf(out, out_len, "%s", candidates[i]);
+            return 0;
+        }
+    }
+    return -1;
+#else
     const char *home = getenv("HOME");
     if (home == NULL || home[0] == '\0') {
         return -1;
@@ -118,6 +181,7 @@ static int steam_root(char *out, size_t out_len) {
         }
     }
     return -1;
+#endif
 }
 
 static int is_runtime(const char *name) {
@@ -169,6 +233,10 @@ static int name_rank(const char *filename, const char *const *names) {
 
 static void keep_best(char *slot, size_t slot_len, int *rank, const char *path, const char *const *names) {
     const char *base = strrchr(path, '/');
+    const char *win_base = strrchr(path, '\\');
+    if (win_base != NULL && (base == NULL || win_base > base)) {
+        base = win_base;
+    }
     base = base == NULL ? path : base + 1;
     int found = name_rank(base, names);
     if (found >= 0 && (*rank < 0 || found < *rank)) {
@@ -578,17 +646,26 @@ int caldera_steam_sync(void) {
         }
         store_image(games[i].logo_src, logos, games[i].appid, games[i].logo, sizeof games[i].logo);
         store_image(games[i].studio_src, studios, games[i].appid, games[i].studio, sizeof games[i].studio);
-        if (strncmp(games[i].poster_src, "/tmp/caldera-igdb-", 18) == 0) {
-            unlink(games[i].poster_src);
-        }
-        if (strncmp(games[i].banner_src, "/tmp/caldera-igdb-", 18) == 0) {
-            unlink(games[i].banner_src);
-        }
-        if (strncmp(games[i].logo_src, "/tmp/caldera-igdb-", 18) == 0) {
-            unlink(games[i].logo_src);
-        }
-        if (strncmp(games[i].studio_src, "/tmp/caldera-igdb-", 18) == 0) {
-            unlink(games[i].studio_src);
+        {
+#ifdef _WIN32
+            char prefix[PATH_MAX];
+            snprintf(prefix, sizeof prefix, "%s/caldera-igdb-", caldera_tmp_dir());
+#else
+            const char *prefix = "/tmp/caldera-igdb-";
+#endif
+            size_t prefix_len = strlen(prefix);
+            if (strncmp(games[i].poster_src, prefix, prefix_len) == 0) {
+                unlink(games[i].poster_src);
+            }
+            if (strncmp(games[i].banner_src, prefix, prefix_len) == 0) {
+                unlink(games[i].banner_src);
+            }
+            if (strncmp(games[i].logo_src, prefix, prefix_len) == 0) {
+                unlink(games[i].logo_src);
+            }
+            if (strncmp(games[i].studio_src, prefix, prefix_len) == 0) {
+                unlink(games[i].studio_src);
+            }
         }
     }
     struct kept_banner *kept_banners = NULL;
